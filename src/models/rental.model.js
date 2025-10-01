@@ -1,0 +1,65 @@
+import { z } from "zod";
+
+// Schema for creating a rental transaction
+export const createRentalSchema = z.object({
+  product_id: z.string().min(1, "Product ID is required"),
+  tanggal_mulai: z.string().refine((date) => {
+    const startDate = new Date(date);
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    return startDate >= today;
+  }, "Start date must be today or in the future"),
+  tanggal_selesai: z.string().refine((date) => {
+    return new Date(date) > new Date();
+  }, "End date must be in the future"),
+  deposit_amount: z.number().positive("Deposit amount must be positive").optional(),
+}).refine((data) => {
+  const startDate = new Date(data.tanggal_mulai);
+  const endDate = new Date(data.tanggal_selesai);
+  return endDate > startDate;
+}, {
+  message: "End date must be after start date",
+  path: ["tanggal_selesai"]
+});
+
+// Schema for updating rental transaction
+export const updateRentalSchema = z.object({
+  tanggal_mulai: z.string().refine((date) => {
+    const startDate = new Date(date);
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    return startDate >= today;
+  }, "Start date must be today or in the future").optional(),
+  tanggal_selesai: z.string().refine((date) => {
+    return new Date(date) > new Date();
+  }, "End date must be in the future").optional(),
+  deposit_amount: z.number().positive("Deposit amount must be positive").optional(),
+  status: z.enum(["pending", "confirmed", "completed", "cancelled"]).optional(),
+  deposit_status: z.enum(["pending", "paid", "refunded"]).optional()
+});
+
+// Schema for rental query parameters
+export const rentalQuerySchema = z.object({
+  page: z.string().transform(Number).default("1"),
+  limit: z.string().transform(Number).default("10"),
+  status: z.enum(["pending", "confirmed", "completed", "cancelled"]).optional(),
+  deposit_status: z.enum(["pending", "paid", "refunded"]).optional(),
+  user_id: z.string().optional(),
+  product_id: z.string().optional(),
+  start_date: z.string().optional(),
+  end_date: z.string().optional()
+});
+
+// Schema for updating deposit status
+export const updateDepositStatusSchema = z.object({
+  deposit_status: z.enum(["pending", "paid", "refunded"], {
+    errorMap: () => ({ message: "Deposit status must be 'pending', 'paid', or 'refunded'" })
+  })
+});
+
+// Schema for updating rental status
+export const updateRentalStatusSchema = z.object({
+  status: z.enum(["pending", "confirmed", "completed", "cancelled"], {
+    errorMap: () => ({ message: "Status must be 'pending', 'confirmed', 'completed', or 'cancelled'" })
+  })
+});

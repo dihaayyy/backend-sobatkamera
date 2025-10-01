@@ -1,0 +1,32 @@
+import { z } from "zod";
+
+// Schema for creating a sale transaction
+export const createSaleSchema = z.object({
+  product_id: z.string().min(1, "Product ID is required"),
+  payment_method: z.string().min(1, "Payment method is required").optional(),
+  shipping_address: z.string().min(10, "Shipping address must be at least 10 characters").optional()
+});
+
+// Schema for updating sale transaction
+export const updateSaleSchema = z.object({
+  payment_method: z.string().min(1, "Payment method is required").optional(),
+  shipping_address: z.string().min(10, "Shipping address must be at least 10 characters").optional(),
+  status: z.enum(["pending", "confirmed", "completed", "cancelled"]).optional()
+});
+
+// Schema for sale query parameters
+export const saleQuerySchema = z.object({
+  page: z.string().transform(Number).default("1"),
+  limit: z.string().transform(Number).default("10"),
+  status: z.enum(["pending", "confirmed", "completed", "cancelled"]).optional(),
+  user_id: z.string().optional(),
+  product_id: z.string().optional(),
+  payment_method: z.string().optional()
+});
+
+// Schema for updating sale status
+export const updateSaleStatusSchema = z.object({
+  status: z.enum(["pending", "confirmed", "completed", "cancelled"], {
+    errorMap: () => ({ message: "Status must be 'pending', 'confirmed', 'completed', or 'cancelled'" })
+  })
+});

@@ -1,0 +1,131 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  user_id               String        @id @default(cuid())
+  name                  String
+  fullname              String? 
+  email                 String        @unique
+  password              String 
+  role                  Role          @default(USER)
+  is_verified           Boolean       @default(false)
+  created_at            DateTime      @default(now()) 
+
+  products              Product[]
+  rentalTransactions    RentalTransaction[]
+  saleTransactions      SaleTransaction[]
+  reviews               Review[]
+}
+
+model OTP {
+  id         String   @id @default(cuid())
+  email      String
+  code       String
+  expires_at DateTime
+  created_at DateTime @default(now())
+
+  @@index([email])
+}
+
+model Product {
+  product_id            String                      @id @default(cuid())
+  nama_kamera           String
+  deskripsi             String?
+  stok_sewa             Int
+  stok_jual             Int
+  harga_sewa_per_hari   Decimal?
+  harga_jual            Decimal?
+  status                ProductVerificationStatus   @default(pending_verification)
+  created_at            DateTime                    @default(now())
+  updated_at            DateTime                    @updatedAt
+
+  // Relasi: Produk ini dimiliki oleh salah satu User
+  owner                 User    @relation(fields: [owner_id], references: [user_id])
+  owner_id              String  @map("owner_id")
+
+  // Relasi: Satu produk bisa ada di banyak transactions
+  rentalTransactions    RentalTransaction[]
+  saleTransactions      SaleTransaction[]
+  reviews               Review[]
+}
+
+model RentalTransaction {
+  rental_transaction_id String              @id @default(cuid())
+  tanggal_mulai         DateTime
+  tanggal_selesai       DateTime
+  total_harga           Decimal
+  deposit_amount        Decimal?
+  deposit_status        DepositStatus       @default(pending)
+  status                TransactionStatus   @default(pending)
+  created_at            DateTime            @default(now())
+
+  // Relasi: Transaksi milik satu User (penyewa)
+  user    User    @relation(fields: [user_id], references: [user_id])
+  user_id String  @map("user_id")
+
+  // Relasi: Transaksi ini untuk satu Product
+  product    Product   @relation(fields: [product_id], references: [product_id])
+  product_id String    @map("product_id") 
+}
+
+model SaleTransaction {
+  sale_transaction_id   String             @id @default(cuid())
+  total_harga           Decimal 
+  payment_method        String?
+  shipping_address      String?
+  status                TransactionStatus   @default(pending)
+  created_at            DateTime            @default(now())
+
+  
+  // Relasi: Transaksi milik satu User (pembeli)
+  user    User    @relation(fields: [user_id], references: [user_id])
+  user_id String  @map("user_id")
+
+  // Relasi: Transaksi ini untuk satu Product
+  product    Product   @relation(fields: [product_id], references: [product_id])
+  product_id String    @map("product_id") 
+}
+
+model Review {
+  review_id  String @id @default(cuid())
+  rating     Int 
+  comment    String?
+  created_at DateTime @default(now())
+
+  user       User      @relation(fields: [user_id], references: [user_id])
+  user_id    String
+
+  product    Product   @relation(fields: [product_id], references: [product_id])
+  product_id String
+
+  @@unique([user_id, product_id]) // User hanya bisa review satu produk sekali
+}
+
+enum Role {
+  USER 
+  ADMIN
+}
+
+enum ProductVerificationStatus {
+  pending_verification
+  published
+}
+
+enum DepositStatus {
+  pending
+  paid
+  refunded
+}
+
+enum TransactionStatus {
+  pending
+  confirmed
+  completed
+  cancelled
+}

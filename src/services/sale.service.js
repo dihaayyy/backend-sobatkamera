@@ -1,0 +1,463 @@
+import prisma from "../config/prisma.js";
+
+// Get all sale transactions with filtering
+export const getAllSales = async (filters = {}) => {
+  const {
+    page = 1,
+    limit = 10,
+    status,
+    user_id,
+    product_id,
+    payment_method
+  } = filters;
+  
+  const skip = (page - 1) * Number(limit);
+  const where = {};
+
+  // Filter by status
+  if (status) {
+    where.status = status;
+  }
+
+  // Filter by user
+  if (user_id) {
+    where.user_id = user_id;
+  }
+
+  // Filter by product
+  if (product_id) {
+    where.product_id = product_id;
+  }
+
+  // Filter by payment method
+  if (payment_method) {
+    where.payment_method = { contains: payment_method, mode: "insensitive" };
+  }
+
+  const [sales, totalSales] = await Promise.all([
+    prisma.saleTransaction.findMany({
+      where,
+      include: {
+        user: {
+          select: {
+            user_id: true,
+            name: true,
+            fullname: true,
+            email: true
+          }
+        },
+        product: {
+          select: {
+            product_id: true,
+            nama_kamera: true,
+            deskripsi: true,
+            harga_jual: true,
+            stok_jual: true,
+            owner: {
+              select: {
+                user_id: true,
+                name: true,
+                fullname: true,
+                email: true
+              }
+            }
+          }
+        }
+      },
+      orderBy: { created_at: "desc" },
+      skip,
+      take: Number(limit),
+    }),
+    prisma.saleTransaction.count({ where }),
+  ]);
+
+  return {
+    sales,
+    meta: {
+      total: totalSales,
+      page: Number(page),
+      limit: Number(limit),
+      totalPages: Math.ceil(totalSales / Number(limit)),
+    },
+  };
+};
+
+// Get sale transaction by ID
+export const getSaleById = async (id) => {
+  const sale = await prisma.saleTransaction.findUnique({
+    where: { sale_transaction_id: id },
+    include: {
+      user: {
+        select: {
+          user_id: true,
+          name: true,
+          fullname: true,
+          email: true
+        }
+      },
+      product: {
+        include: {
+          owner: {
+            select: {
+              user_id: true,
+              name: true,
+              fullname: true,
+              email: true
+            }
+          }
+        }
+      }
+    }
+  });
+
+  if (!sale) {
+    throw new Error("Sale transaction not found");
+  }
+
+  return sale;
+};
+
+// Create new sale transaction
+export const createSale = async (saleData, userId) => {
+  // Validate product exists and has sale stock
+  const product = await prisma.product.findUnique({
+    where: { product_id: saleData.product_id },
+    include: { owner: true }
+  });
+
+  if (!product) {
+    throw new Error("Product not found");
+  }
+
+  if (product.status !== "published") {
+    throw new Error("Product is not available for sale");
+  }
+
+  if (product.stok_jual <= 0) {
+    throw new Error("Product is out of stock for sale");
+  }
+
+  if (!product.harga_jual) {
+    throw new Error("Product is not available for sale");
+  }
+
+  // Check if user is trying to buy their own product
+  if (product.owner_id === userId) {
+    throw new Error("You cannot buy your own product");
+  }
+
+  // Start transaction to create sale and update stock
+  const result = await prisma.$transaction(async (tx) => {
+    // Create sale transaction
+    const sale = await tx.saleTransaction.create({
+      data: {
+        product_id: saleData.product_id,
+        user_id: userId,
+        total_harga: product.harga_jual,
+        payment_method: saleData.payment_method || null,
+        shipping_address: saleData.shipping_address || null,
+        status: "pending"
+      },
+      include: {
+        user: {
+          select: {
+            user_id: true,
+            name: true,
+            fullname: true,
+            email: true
+          }
+        },
+        product: {
+          include: {
+            owner: {
+              select: {
+                user_id: true,
+                name: true,
+                fullname: true,
+                email: true
+              }
+            }
+          }
+        }
+      }
+    });
+
+    // Update product stock (decrease by 1)
+    await tx.product.update({
+      where: { product_id: saleData.product_id },
+      data: { stok_jual: product.stok_jual - 1 }
+    });
+
+    return sale;
+  });
+
+  return result;
+};
+
+// Update sale transaction
+export const updateSale = async (id, saleData, userId, userRole) => {
+  // Check if sale exists
+  const sale = await prisma.saleTransaction.findUnique({
+    where: { sale_transaction_id: id },
+    include: { 
+      user: true,
+      product: { include: { owner: true } }
+    }
+  });
+
+  if (!sale) {
+    throw new Error("Sale transaction not found");
+  }
+
+  // Check authorization (buyer, product owner, or admin can update)
+  const isBuyer = sale.user_id === userId;
+  const isProductOwner = sale.product.owner_id === userId;
+  const isAdmin = userRole === "ADMIN";
+
+  if (!isBuyer && !isProductOwner && !isAdmin) {
+    throw new Error("Unauthorized to update this sale");
+  }
+
+  // Prevent updates if sale is completed or cancelled
+  if (sale.status === "completed" || sale.status === "cancelled") {
+    throw new Error("Cannot update completed or cancelled sale");
+  }
+
+  const updatedSale = await prisma.saleTransaction.update({
+    where: { sale_transaction_id: id },
+    data: saleData,
+    include: {
+      user: {
+        select: {
+          user_id: true,
+          name: true,
+          fullname: true,
+          email: true
+        }
+      },
+      product: {
+        include: {
+          owner: {
+            select: {
+              user_id: true,
+              name: true,
+              fullname: true,
+              email: true
+            }
+          }
+        }
+      }
+    }
+  });
+
+  return updatedSale;
+};
+
+// Cancel sale transaction
+export const cancelSale = async (id, userId, userRole) => {
+  const sale = await prisma.saleTransaction.findUnique({
+    where: { sale_transaction_id: id },
+    include: { 
+      user: true,
+      product: { include: { owner: true } }
+    }
+  });
+
+  if (!sale) {
+    throw new Error("Sale transaction not found");
+  }
+
+  // Check authorization
+  const isBuyer = sale.user_id === userId;
+  const isProductOwner = sale.product.owner_id === userId;
+  const isAdmin = userRole === "ADMIN";
+
+  if (!isBuyer && !isProductOwner && !isAdmin) {
+    throw new Error("Unauthorized to cancel this sale");
+  }
+
+  // Check if sale can be cancelled
+  if (sale.status === "completed" || sale.status === "cancelled") {
+    throw new Error("Sale is already completed or cancelled");
+  }
+
+  // Start transaction to cancel sale and restore stock
+  const result = await prisma.$transaction(async (tx) => {
+    // Update sale status to cancelled
+    const cancelledSale = await tx.saleTransaction.update({
+      where: { sale_transaction_id: id },
+      data: { status: "cancelled" },
+      include: {
+        user: {
+          select: {
+            user_id: true,
+            name: true,
+            fullname: true,
+            email: true
+          }
+        },
+        product: {
+          include: {
+            owner: {
+              select: {
+                user_id: true,
+                name: true,
+                fullname: true,
+                email: true
+              }
+            }
+          }
+        }
+      }
+    });
+
+    // Restore product stock (increase by 1)
+    await tx.product.update({
+      where: { product_id: sale.product_id },
+      data: { stok_jual: sale.product.stok_jual + 1 }
+    });
+
+    return cancelledSale;
+  });
+
+  return result;
+};
+
+// Get user's purchase history
+export const getUserSales = async (userId, filters = {}) => {
+  const { page = 1, limit = 10, status } = filters;
+  const skip = (page - 1) * Number(limit);
+  const where = { user_id: userId };
+
+  if (status) where.status = status;
+
+  const [sales, totalSales] = await Promise.all([
+    prisma.saleTransaction.findMany({
+      where,
+      include: {
+        product: {
+          select: {
+            product_id: true,
+            nama_kamera: true,
+            deskripsi: true,
+            harga_jual: true,
+            owner: {
+              select: {
+                user_id: true,
+                name: true,
+                fullname: true,
+                email: true
+              }
+            }
+          }
+        }
+      },
+      orderBy: { created_at: "desc" },
+      skip,
+      take: Number(limit),
+    }),
+    prisma.saleTransaction.count({ where }),
+  ]);
+
+  return {
+    sales,
+    meta: {
+      total: totalSales,
+      page: Number(page),
+      limit: Number(limit),
+      totalPages: Math.ceil(totalSales / Number(limit)),
+    },
+  };
+};
+
+// Get sales for user's products (as owner)
+export const getOwnerSales = async (ownerId, filters = {}) => {
+  const { page = 1, limit = 10, status } = filters;
+  const skip = (page - 1) * Number(limit);
+  
+  const where = {
+    product: {
+      owner_id: ownerId
+    }
+  };
+
+  if (status) where.status = status;
+
+  const [sales, totalSales] = await Promise.all([
+    prisma.saleTransaction.findMany({
+      where,
+      include: {
+        user: {
+          select: {
+            user_id: true,
+            name: true,
+            fullname: true,
+            email: true
+          }
+        },
+        product: {
+          select: {
+            product_id: true,
+            nama_kamera: true,
+            deskripsi: true,
+            harga_jual: true
+          }
+        }
+      },
+      orderBy: { created_at: "desc" },
+      skip,
+      take: Number(limit),
+    }),
+    prisma.saleTransaction.count({ where }),
+  ]);
+
+  return {
+    sales,
+    meta: {
+      total: totalSales,
+      page: Number(page),
+      limit: Number(limit),
+      totalPages: Math.ceil(totalSales / Number(limit)),
+    },
+  };
+};
+
+// Update sale status (Admin/Owner only)
+export const updateSaleStatus = async (id, status) => {
+  const sale = await prisma.saleTransaction.findUnique({
+    where: { sale_transaction_id: id }
+  });
+
+  if (!sale) {
+    throw new Error("Sale transaction not found");
+  }
+
+  const updatedSale = await prisma.saleTransaction.update({
+    where: { sale_transaction_id: id },
+    data: { status },
+    include: {
+      user: {
+        select: {
+          user_id: true,
+          name: true,
+          fullname: true,
+          email: true
+        }
+      },
+      product: {
+        include: {
+          owner: {
+            select: {
+              user_id: true,
+              name: true,
+              fullname: true,
+              email: true
+            }
+          }
+        }
+      }
+    }
+  });
+
+  return updatedSale;
+};
