@@ -8,9 +8,9 @@ export const getAllSales = async (filters = {}) => {
     status,
     user_id,
     product_id,
-    payment_method
+    payment_method,
   } = filters;
-  
+
   const skip = (page - 1) * Number(limit);
   const where = {};
 
@@ -43,8 +43,8 @@ export const getAllSales = async (filters = {}) => {
             user_id: true,
             name: true,
             fullname: true,
-            email: true
-          }
+            email: true,
+          },
         },
         product: {
           select: {
@@ -58,11 +58,11 @@ export const getAllSales = async (filters = {}) => {
                 user_id: true,
                 name: true,
                 fullname: true,
-                email: true
-              }
-            }
-          }
-        }
+                email: true,
+              },
+            },
+          },
+        },
       },
       orderBy: { created_at: "desc" },
       skip,
@@ -92,8 +92,8 @@ export const getSaleById = async (id) => {
           user_id: true,
           name: true,
           fullname: true,
-          email: true
-        }
+          email: true,
+        },
       },
       product: {
         include: {
@@ -102,12 +102,12 @@ export const getSaleById = async (id) => {
               user_id: true,
               name: true,
               fullname: true,
-              email: true
-            }
-          }
-        }
-      }
-    }
+              email: true,
+            },
+          },
+        },
+      },
+    },
   });
 
   if (!sale) {
@@ -122,7 +122,7 @@ export const createSale = async (saleData, userId) => {
   // Validate product exists and has sale stock
   const product = await prisma.product.findUnique({
     where: { product_id: saleData.product_id },
-    include: { owner: true }
+    include: { owner: true },
   });
 
   if (!product) {
@@ -156,7 +156,7 @@ export const createSale = async (saleData, userId) => {
         total_harga: product.harga_jual,
         payment_method: saleData.payment_method || null,
         shipping_address: saleData.shipping_address || null,
-        status: "pending"
+        status: "pending",
       },
       include: {
         user: {
@@ -164,8 +164,8 @@ export const createSale = async (saleData, userId) => {
             user_id: true,
             name: true,
             fullname: true,
-            email: true
-          }
+            email: true,
+          },
         },
         product: {
           include: {
@@ -174,18 +174,18 @@ export const createSale = async (saleData, userId) => {
                 user_id: true,
                 name: true,
                 fullname: true,
-                email: true
-              }
-            }
-          }
-        }
-      }
+                email: true,
+              },
+            },
+          },
+        },
+      },
     });
 
     // Update product stock (decrease by 1)
     await tx.product.update({
       where: { product_id: saleData.product_id },
-      data: { stok_jual: product.stok_jual - 1 }
+      data: { stok_jual: product.stok_jual - 1 },
     });
 
     return sale;
@@ -199,10 +199,10 @@ export const updateSale = async (id, saleData, userId, userRole) => {
   // Check if sale exists
   const sale = await prisma.saleTransaction.findUnique({
     where: { sale_transaction_id: id },
-    include: { 
+    include: {
       user: true,
-      product: { include: { owner: true } }
-    }
+      product: { include: { owner: true } },
+    },
   });
 
   if (!sale) {
@@ -232,8 +232,8 @@ export const updateSale = async (id, saleData, userId, userRole) => {
           user_id: true,
           name: true,
           fullname: true,
-          email: true
-        }
+          email: true,
+        },
       },
       product: {
         include: {
@@ -242,12 +242,12 @@ export const updateSale = async (id, saleData, userId, userRole) => {
               user_id: true,
               name: true,
               fullname: true,
-              email: true
-            }
-          }
-        }
-      }
-    }
+              email: true,
+            },
+          },
+        },
+      },
+    },
   });
 
   return updatedSale;
@@ -257,10 +257,10 @@ export const updateSale = async (id, saleData, userId, userRole) => {
 export const cancelSale = async (id, userId, userRole) => {
   const sale = await prisma.saleTransaction.findUnique({
     where: { sale_transaction_id: id },
-    include: { 
+    include: {
       user: true,
-      product: { include: { owner: true } }
-    }
+      product: { include: { owner: true } },
+    },
   });
 
   if (!sale) {
@@ -276,48 +276,34 @@ export const cancelSale = async (id, userId, userRole) => {
     throw new Error("Unauthorized to cancel this sale");
   }
 
-  // Check if sale can be cancelled
-  if (sale.status === "completed" || sale.status === "cancelled") {
-    throw new Error("Sale is already completed or cancelled");
+  // If sale is completed
+  if (sale.status === "completed") {
+    throw new Error("Cannot cancel completed sale");
+  }
+
+  // if sale is cancelled
+  if (sale.status === "cancelled") {
+    throw new Error("Sale is already cancelled");
   }
 
   // Start transaction to cancel sale and restore stock
   const result = await prisma.$transaction(async (tx) => {
-    // Update sale status to cancelled
-    const cancelledSale = await tx.saleTransaction.update({
-      where: { sale_transaction_id: id },
-      data: { status: "cancelled" },
-      include: {
-        user: {
-          select: {
-            user_id: true,
-            name: true,
-            fullname: true,
-            email: true
-          }
-        },
-        product: {
-          include: {
-            owner: {
-              select: {
-                user_id: true,
-                name: true,
-                fullname: true,
-                email: true
-              }
-            }
-          }
-        }
-      }
-    });
-
     // Restore product stock (increase by 1)
     await tx.product.update({
       where: { product_id: sale.product_id },
-      data: { stok_jual: sale.product.stok_jual + 1 }
+      data: { stok_jual: sale.product.stok_jual + 1 },
     });
 
-    return cancelledSale;
+    // Delete sale transaction from database (HARD DELETE)
+    await tx.saleTransaction.delete({
+      where: { sale_transaction_id: id },
+    });
+
+    return {
+      message: "Sale cancelled and removed from database",
+      restored_stock: sale.product.stok_jual + 1,
+      deleted_sale_id: id,
+    };
   });
 
   return result;
@@ -346,11 +332,11 @@ export const getUserSales = async (userId, filters = {}) => {
                 user_id: true,
                 name: true,
                 fullname: true,
-                email: true
-              }
-            }
-          }
-        }
+                email: true,
+              },
+            },
+          },
+        },
       },
       orderBy: { created_at: "desc" },
       skip,
@@ -374,11 +360,11 @@ export const getUserSales = async (userId, filters = {}) => {
 export const getOwnerSales = async (ownerId, filters = {}) => {
   const { page = 1, limit = 10, status } = filters;
   const skip = (page - 1) * Number(limit);
-  
+
   const where = {
     product: {
-      owner_id: ownerId
-    }
+      owner_id: ownerId,
+    },
   };
 
   if (status) where.status = status;
@@ -392,17 +378,17 @@ export const getOwnerSales = async (ownerId, filters = {}) => {
             user_id: true,
             name: true,
             fullname: true,
-            email: true
-          }
+            email: true,
+          },
         },
         product: {
           select: {
             product_id: true,
             nama_kamera: true,
             deskripsi: true,
-            harga_jual: true
-          }
-        }
+            harga_jual: true,
+          },
+        },
       },
       orderBy: { created_at: "desc" },
       skip,
@@ -425,7 +411,7 @@ export const getOwnerSales = async (ownerId, filters = {}) => {
 // Update sale status (Admin/Owner only)
 export const updateSaleStatus = async (id, status) => {
   const sale = await prisma.saleTransaction.findUnique({
-    where: { sale_transaction_id: id }
+    where: { sale_transaction_id: id },
   });
 
   if (!sale) {
@@ -441,8 +427,8 @@ export const updateSaleStatus = async (id, status) => {
           user_id: true,
           name: true,
           fullname: true,
-          email: true
-        }
+          email: true,
+        },
       },
       product: {
         include: {
@@ -451,12 +437,12 @@ export const updateSaleStatus = async (id, status) => {
               user_id: true,
               name: true,
               fullname: true,
-              email: true
-            }
-          }
-        }
-      }
-    }
+              email: true,
+            },
+          },
+        },
+      },
+    },
   });
 
   return updatedSale;
