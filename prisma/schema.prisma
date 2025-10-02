@@ -62,6 +62,7 @@ model RentalTransaction {
   total_harga           Decimal
   deposit_amount        Decimal?
   deposit_status        DepositStatus       @default(pending)
+  payment_method        String?
   status                TransactionStatus   @default(pending)
   created_at            DateTime            @default(now())
 

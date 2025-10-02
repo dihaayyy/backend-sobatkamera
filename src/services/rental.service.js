@@ -1,6 +1,7 @@
 import prisma from "../config/prisma.js";
 
 // Get all rental transactions with filtering
+// Get all rental transactions with filtering
 export const getAllRentals = async (filters = {}) => {
   const {
     page = 1,
@@ -10,9 +11,10 @@ export const getAllRentals = async (filters = {}) => {
     user_id,
     product_id,
     start_date,
-    end_date
+    end_date,
+    payment_method, // ✅ TAMBAHAN BARU
   } = filters;
-  
+
   const skip = (page - 1) * Number(limit);
   const where = {};
 
@@ -36,6 +38,11 @@ export const getAllRentals = async (filters = {}) => {
     where.product_id = product_id;
   }
 
+  // Filter by payment method ✅ TAMBAHAN BARU
+  if (payment_method) {
+    where.payment_method = { contains: payment_method, mode: "insensitive" };
+  }
+
   // Filter by date range
   if (start_date || end_date) {
     where.tanggal_mulai = {};
@@ -52,8 +59,8 @@ export const getAllRentals = async (filters = {}) => {
             user_id: true,
             name: true,
             fullname: true,
-            email: true
-          }
+            email: true,
+          },
         },
         product: {
           select: {
@@ -67,11 +74,11 @@ export const getAllRentals = async (filters = {}) => {
                 user_id: true,
                 name: true,
                 fullname: true,
-                email: true
-              }
-            }
-          }
-        }
+                email: true,
+              },
+            },
+          },
+        },
       },
       orderBy: { created_at: "desc" },
       skip,
@@ -101,8 +108,8 @@ export const getRentalById = async (id) => {
           user_id: true,
           name: true,
           fullname: true,
-          email: true
-        }
+          email: true,
+        },
       },
       product: {
         include: {
@@ -111,12 +118,12 @@ export const getRentalById = async (id) => {
               user_id: true,
               name: true,
               fullname: true,
-              email: true
-            }
-          }
-        }
-      }
-    }
+              email: true,
+            },
+          },
+        },
+      },
+    },
   });
 
   if (!rental) {
@@ -131,7 +138,7 @@ export const createRental = async (rentalData, userId) => {
   // Validate product exists and has rental stock
   const product = await prisma.product.findUnique({
     where: { product_id: rentalData.product_id },
-    include: { owner: true }
+    include: { owner: true },
   });
 
   if (!product) {
@@ -166,19 +173,19 @@ export const createRental = async (rentalData, userId) => {
     where: {
       product_id: rentalData.product_id,
       status: {
-        in: ["pending", "confirmed"]
+        in: ["pending", "confirmed"],
       },
       OR: [
         {
           tanggal_mulai: {
-            lte: endDate
+            lte: endDate,
           },
           tanggal_selesai: {
-            gte: startDate
-          }
-        }
-      ]
-    }
+            gte: startDate,
+          },
+        },
+      ],
+    },
   });
 
   if (overlappingRental) {
@@ -192,9 +199,10 @@ export const createRental = async (rentalData, userId) => {
       tanggal_mulai: startDate,
       tanggal_selesai: endDate,
       total_harga: totalHarga,
-      deposit_amount: rentalData.deposit_amount || totalHarga * 0.3, // 30% default deposit
+      deposit_amount: rentalData.deposit_amount || totalHarga * 0.3,
+      payment_method: rentalData.payment_method || null, // ✅ TAMBAHAN BARU
       status: "pending",
-      deposit_status: "pending"
+      deposit_status: "pending",
     },
     include: {
       user: {
@@ -202,8 +210,8 @@ export const createRental = async (rentalData, userId) => {
           user_id: true,
           name: true,
           fullname: true,
-          email: true
-        }
+          email: true,
+        },
       },
       product: {
         include: {
@@ -212,12 +220,12 @@ export const createRental = async (rentalData, userId) => {
               user_id: true,
               name: true,
               fullname: true,
-              email: true
-            }
-          }
-        }
-      }
-    }
+              email: true,
+            },
+          },
+        },
+      },
+    },
   });
 
   return rental;
@@ -228,10 +236,10 @@ export const updateRental = async (id, rentalData, userId, userRole) => {
   // Check if rental exists
   const rental = await prisma.rentalTransaction.findUnique({
     where: { rental_transaction_id: id },
-    include: { 
+    include: {
       user: true,
-      product: { include: { owner: true } }
-    }
+      product: { include: { owner: true } },
+    },
   });
 
   if (!rental) {
@@ -252,16 +260,39 @@ export const updateRental = async (id, rentalData, userId, userRole) => {
     throw new Error("Cannot update completed or cancelled rental");
   }
 
+  const updateData = {};
+  const allowedFields = [
+    "tanggal_mulai",
+    "tanggal_selesai",
+    "deposit_amount",
+    "payment_method", // ✅ TAMBAHAN BARU
+    "status",
+    "deposit_status",
+  ];
+
+  allowedFields.forEach((field) => {
+    if (rentalData[field] !== undefined) {
+      if (field === "deposit_amount") {
+        updateData[field] = parseFloat(rentalData[field]);
+      } else {
+        updateData[field] = rentalData[field];
+      }
+    }
+  });
+
   // Recalculate total price if dates are updated
-  let updateData = { ...rentalData };
-  if (rentalData.tanggal_mulai || rentalData.tanggal_selesai) {
-    const startDate = new Date(rentalData.tanggal_mulai || rental.tanggal_mulai);
-    const endDate = new Date(rentalData.tanggal_selesai || rental.tanggal_selesai);
+  if (updateData.tanggal_mulai || updateData.tanggal_selesai) {
+    const startDate = new Date(
+      updateData.tanggal_mulai || rental.tanggal_mulai
+    );
+    const endDate = new Date(
+      updateData.tanggal_selesai || rental.tanggal_selesai
+    );
     const rentalDays = Math.ceil((endDate - startDate) / (1000 * 60 * 60 * 24));
     updateData.total_harga = rental.product.harga_sewa_per_hari * rentalDays;
-    
-    if (rentalData.tanggal_mulai) updateData.tanggal_mulai = startDate;
-    if (rentalData.tanggal_selesai) updateData.tanggal_selesai = endDate;
+
+    if (updateData.tanggal_mulai) updateData.tanggal_mulai = startDate;
+    if (updateData.tanggal_selesai) updateData.tanggal_selesai = endDate;
   }
 
   const updatedRental = await prisma.rentalTransaction.update({
@@ -273,8 +304,8 @@ export const updateRental = async (id, rentalData, userId, userRole) => {
           user_id: true,
           name: true,
           fullname: true,
-          email: true
-        }
+          email: true,
+        },
       },
       product: {
         include: {
@@ -283,12 +314,12 @@ export const updateRental = async (id, rentalData, userId, userRole) => {
               user_id: true,
               name: true,
               fullname: true,
-              email: true
-            }
-          }
-        }
-      }
-    }
+              email: true,
+            },
+          },
+        },
+      },
+    },
   });
 
   return updatedRental;
@@ -298,10 +329,10 @@ export const updateRental = async (id, rentalData, userId, userRole) => {
 export const cancelRental = async (id, userId, userRole) => {
   const rental = await prisma.rentalTransaction.findUnique({
     where: { rental_transaction_id: id },
-    include: { 
+    include: {
       user: true,
-      product: { include: { owner: true } }
-    }
+      product: { include: { owner: true } },
+    },
   });
 
   if (!rental) {
@@ -324,9 +355,9 @@ export const cancelRental = async (id, userId, userRole) => {
 
   const cancelledRental = await prisma.rentalTransaction.update({
     where: { rental_transaction_id: id },
-    data: { 
+    data: {
       status: "cancelled",
-      deposit_status: rental.deposit_status === "paid" ? "refunded" : "pending"
+      deposit_status: rental.deposit_status === "paid" ? "refunded" : "pending",
     },
     include: {
       user: {
@@ -334,8 +365,8 @@ export const cancelRental = async (id, userId, userRole) => {
           user_id: true,
           name: true,
           fullname: true,
-          email: true
-        }
+          email: true,
+        },
       },
       product: {
         include: {
@@ -344,12 +375,12 @@ export const cancelRental = async (id, userId, userRole) => {
               user_id: true,
               name: true,
               fullname: true,
-              email: true
-            }
-          }
-        }
-      }
-    }
+              email: true,
+            },
+          },
+        },
+      },
+    },
   });
 
   return cancelledRental;
@@ -379,11 +410,11 @@ export const getUserRentals = async (userId, filters = {}) => {
                 user_id: true,
                 name: true,
                 fullname: true,
-                email: true
-              }
-            }
-          }
-        }
+                email: true,
+              },
+            },
+          },
+        },
       },
       orderBy: { created_at: "desc" },
       skip,
@@ -407,11 +438,11 @@ export const getUserRentals = async (userId, filters = {}) => {
 export const getOwnerRentals = async (ownerId, filters = {}) => {
   const { page = 1, limit = 10, status, deposit_status } = filters;
   const skip = (page - 1) * Number(limit);
-  
+
   const where = {
     product: {
-      owner_id: ownerId
-    }
+      owner_id: ownerId,
+    },
   };
 
   if (status) where.status = status;
@@ -426,17 +457,17 @@ export const getOwnerRentals = async (ownerId, filters = {}) => {
             user_id: true,
             name: true,
             fullname: true,
-            email: true
-          }
+            email: true,
+          },
         },
         product: {
           select: {
             product_id: true,
             nama_kamera: true,
             deskripsi: true,
-            harga_sewa_per_hari: true
-          }
-        }
+            harga_sewa_per_hari: true,
+          },
+        },
       },
       orderBy: { created_at: "desc" },
       skip,
@@ -459,7 +490,7 @@ export const getOwnerRentals = async (ownerId, filters = {}) => {
 // Update rental status (Admin/Owner only)
 export const updateRentalStatus = async (id, status) => {
   const rental = await prisma.rentalTransaction.findUnique({
-    where: { rental_transaction_id: id }
+    where: { rental_transaction_id: id },
   });
 
   if (!rental) {
@@ -475,8 +506,8 @@ export const updateRentalStatus = async (id, status) => {
           user_id: true,
           name: true,
           fullname: true,
-          email: true
-        }
+          email: true,
+        },
       },
       product: {
         include: {
@@ -485,12 +516,12 @@ export const updateRentalStatus = async (id, status) => {
               user_id: true,
               name: true,
               fullname: true,
-              email: true
-            }
-          }
-        }
-      }
-    }
+              email: true,
+            },
+          },
+        },
+      },
+    },
   });
 
   return updatedRental;
@@ -499,7 +530,7 @@ export const updateRentalStatus = async (id, status) => {
 // Update deposit status (Admin/Owner only)
 export const updateDepositStatus = async (id, depositStatus) => {
   const rental = await prisma.rentalTransaction.findUnique({
-    where: { rental_transaction_id: id }
+    where: { rental_transaction_id: id },
   });
 
   if (!rental) {
@@ -515,8 +546,8 @@ export const updateDepositStatus = async (id, depositStatus) => {
           user_id: true,
           name: true,
           fullname: true,
-          email: true
-        }
+          email: true,
+        },
       },
       product: {
         include: {
@@ -525,12 +556,12 @@ export const updateDepositStatus = async (id, depositStatus) => {
               user_id: true,
               name: true,
               fullname: true,
-              email: true
-            }
-          }
-        }
-      }
-    }
+              email: true,
+            },
+          },
+        },
+      },
+    },
   });
 
   return updatedRental;
