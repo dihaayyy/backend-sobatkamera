@@ -1,7 +1,7 @@
 import {
   createProductSchema,
   updateProductSchema,
-  productQuerySchema
+  productQuerySchema,
 } from "../models/product.model.js";
 import { response } from "../utils/response.js";
 import { z } from "zod";
@@ -36,7 +36,6 @@ export const validateProductQuery = (req, res, next) => {
     if (!validation.success) {
       return response.validation(res, validation.error.format());
     }
-    req.query = validation.data;
     next();
   } catch (error) {
     return response.error(res, "Validation Error", 422, error.message);
@@ -47,8 +46,10 @@ export const validateUpdateProductStatus = (req, res, next) => {
   try {
     const statusSchema = z.object({
       status: z.enum(["pending_verification", "published"], {
-        errorMap: () => ({ message: "Status must be 'pending_verification' or 'published'" })
-      })
+        errorMap: () => ({
+          message: "Status must be 'pending_verification' or 'published'",
+        }),
+      }),
     });
 
     const validation = statusSchema.safeParse(req.body);

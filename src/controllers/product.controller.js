@@ -20,7 +20,7 @@ export const getAllProductsController = async (req, res) => {
       max_price_sewa: req.query.max_price_sewa,
       min_price_jual: req.query.min_price_jual,
       max_price_jual: req.query.max_price_jual,
-      status: req.query.status || "published", // Default to published products
+      status: req.query.status,
       owner_id: req.query.owner_id,
     };
 

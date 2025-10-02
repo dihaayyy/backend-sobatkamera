@@ -20,7 +20,6 @@ const router = Router();
 
 // Public routes
 router.get("/", validateProductQuery, getAllProductsController);
-router.get("/:id", getProductByIdController);
 
 // Protected routes (require authentication)
 router.post(
@@ -29,16 +28,9 @@ router.post(
   validateCreateProduct,
   createProductController
 );
-router.get("/user/my-products", authenticateToken, getMyProductsController);
-router.put(
-  "/:id",
-  authenticateToken,
-  validateUpdateProduct,
-  updateProductController
-);
-router.delete("/:id", authenticateToken, deleteProductController);
+router.get("/user/my-products", authenticateToken, getMyProductsController); // ← MOVED UP
 
-// Admin only routes
+// Admin only routes - SPECIFIC ROUTES FIRST
 router.put(
   "/:id/status",
   authenticateToken,
@@ -46,5 +38,15 @@ router.put(
   validateUpdateProductStatus,
   updateProductStatusController
 );
+
+
+router.get("/:id", getProductByIdController);
+router.put(
+  "/:id",
+  authenticateToken,
+  validateUpdateProduct,
+  updateProductController
+);
+router.delete("/:id", authenticateToken, deleteProductController);
 
 export default router;
