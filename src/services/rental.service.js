@@ -192,43 +192,57 @@ export const createRental = async (rentalData, userId) => {
     throw new Error("Product is already booked for the selected dates");
   }
 
-  const rental = await prisma.rentalTransaction.create({
-    data: {
-      product_id: rentalData.product_id,
-      user_id: userId,
-      tanggal_mulai: startDate,
-      tanggal_selesai: endDate,
-      total_harga: totalHarga,
-      deposit_amount: rentalData.deposit_amount || totalHarga * 0.3,
-      payment_method: rentalData.payment_method || null, // ✅ TAMBAHAN BARU
-      status: "pending",
-      deposit_status: "pending",
-    },
-    include: {
-      user: {
-        select: {
-          user_id: true,
-          name: true,
-          fullname: true,
-          email: true,
-        },
+  const result = await prisma.$transaction(async (tx) => {
+    // 1. Create rental transaction
+    const rental = await tx.rentalTransaction.create({
+      data: {
+        product_id: rentalData.product_id,
+        user_id: userId,
+        tanggal_mulai: startDate,
+        tanggal_selesai: endDate,
+        total_harga: totalHarga,
+        deposit_amount: rentalData.deposit_amount || totalHarga * 0.3,
+        payment_method: rentalData.payment_method || null,
+        status: "pending",
+        deposit_status: "pending",
       },
-      product: {
-        include: {
-          owner: {
-            select: {
-              user_id: true,
-              name: true,
-              fullname: true,
-              email: true,
+      include: {
+        user: {
+          select: {
+            user_id: true,
+            name: true,
+            fullname: true,
+            email: true,
+          },
+        },
+        product: {
+          include: {
+            owner: {
+              select: {
+                user_id: true,
+                name: true,
+                fullname: true,
+                email: true,
+              },
             },
           },
         },
       },
-    },
+    });
+
+    await tx.product.update({
+      where: { product_id: rentalData.product_id },
+      data: {
+        stok_sewa: {
+          decrement: 1, // Kurangi stok rental sebanyak 1
+        },
+      },
+    });
+
+    return rental;
   });
 
-  return rental;
+  return result;
 };
 
 // Update rental transaction
