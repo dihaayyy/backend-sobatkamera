@@ -13,12 +13,16 @@ const transporter = nodemailer.createTransport({
 });
 
 // Function to send OTP verification email
-export const sendOTPEmail = async (userEmail, userName, otp) => {
+export const sendOTPEmail = async (
+  userEmail: string,
+  userName: string,
+  otp: string
+) => {
   try {
     const mailOptions = {
       from: {
         name: "SobatKamera Team",
-        address: process.env.EMAIL_USER,
+        address: process.env.EMAIL_USER as string,
       },
       to: userEmail,
       subject: "Email Verification - Sobat Kamera",

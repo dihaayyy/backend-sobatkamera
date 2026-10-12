@@ -1,3 +1,5 @@
+import type { Request, Response } from "express";
+import type { QueryParams } from "../types/express.js";
 import {
   getAllRentals,
   getRentalById,
@@ -10,20 +12,22 @@ import {
   updateDepositStatus,
 } from "../services/rental.service.js";
 import { response } from "../utils/response.js";
+import type { UpdateRentalInput } from "../models/rental.model.js";
 
 // GET: Get all rental transactions with filtering and pagination (Admin only)
-export const getAllRentalsController = async (req, res) => {
+export const getAllRentalsController = async (req: Request, res: Response) => {
   try {
+    const query = req.query as QueryParams;
     const filters = {
-      page: req.query.page || 1,
-      limit: req.query.limit || 10,
-      status: req.query.status,
-      deposit_status: req.query.deposit_status,
-      user_id: req.query.user_id,
-      product_id: req.query.product_id,
-      start_date: req.query.start_date,
-      end_date: req.query.end_date,
-      payment_method: req.query.payment_method,
+      page: query.page || 1,
+      limit: query.limit || 10,
+      status: query.status,
+      deposit_status: query.deposit_status,
+      user_id: query.user_id,
+      product_id: query.product_id,
+      start_date: query.start_date,
+      end_date: query.end_date,
+      payment_method: query.payment_method,
     };
 
     const result = await getAllRentals(filters);
@@ -45,11 +49,11 @@ export const getAllRentalsController = async (req, res) => {
 };
 
 // GET: Get rental transaction by ID
-export const getRentalByIdController = async (req, res) => {
+export const getRentalByIdController = async (req: Request<{ id: string }>, res: Response) => {
   try {
     const { id } = req.params;
-    const userId = req.user.userId;
-    const userRole = req.user.role;
+    const userId = req.user!.userId;
+    const userRole = req.user!.role;
 
     const rental = await getRentalById(id);
 
@@ -82,7 +86,7 @@ export const getRentalByIdController = async (req, res) => {
 };
 
 // POST: Create new rental transaction
-export const createRentalController = async (req, res) => {
+export const createRentalController = async (req: Request, res: Response) => {
   try {
     const {
       product_id,
@@ -92,7 +96,7 @@ export const createRentalController = async (req, res) => {
       payment_method,
     } = req.body;
 
-    const userId = req.user.userId;
+    const userId = req.user!.userId;
 
     const rentalData = {
       product_id,
@@ -133,14 +137,14 @@ export const createRentalController = async (req, res) => {
 };
 
 // PUT: Update rental transaction
-export const updateRentalController = async (req, res) => {
+export const updateRentalController = async (req: Request<{ id: string }>, res: Response) => {
   try {
     const { id } = req.params;
-    const userId = req.user.userId;
-    const userRole = req.user.role;
+    const userId = req.user!.userId;
+    const userRole = req.user!.role;
 
     // Filter out undefined values
-    const updateData = {};
+    const updateData: UpdateRentalInput = {};
     const allowedFields = [
       "tanggal_mulai",
       "tanggal_selesai",
@@ -148,7 +152,7 @@ export const updateRentalController = async (req, res) => {
       "status",
       "deposit_status",
       "payment_method",
-    ];
+    ] as const;
 
     allowedFields.forEach((field) => {
       if (req.body[field] !== undefined) {
@@ -188,11 +192,11 @@ export const updateRentalController = async (req, res) => {
 };
 
 // DELETE: Cancel rental transaction
-export const cancelRentalController = async (req, res) => {
+export const cancelRentalController = async (req: Request<{ id: string }>, res: Response) => {
   try {
     const { id } = req.params;
-    const userId = req.user.userId;
-    const userRole = req.user.role;
+    const userId = req.user!.userId;
+    const userRole = req.user!.role;
 
     const rental = await cancelRental(id, userId, userRole);
 
@@ -222,14 +226,15 @@ export const cancelRentalController = async (req, res) => {
 };
 
 // GET: Get user's rental history
-export const getUserRentalsController = async (req, res) => {
+export const getUserRentalsController = async (req: Request, res: Response) => {
   try {
-    const userId = req.user.userId;
+    const query = req.query as QueryParams;
+    const userId = req.user!.userId;
     const filters = {
-      page: req.query.page || 1,
-      limit: req.query.limit || 10,
-      status: req.query.status,
-      deposit_status: req.query.deposit_status,
+      page: query.page || 1,
+      limit: query.limit || 10,
+      status: query.status,
+      deposit_status: query.deposit_status,
     };
 
     const result = await getUserRentals(userId, filters);
@@ -251,14 +256,15 @@ export const getUserRentalsController = async (req, res) => {
 };
 
 // GET: Get rentals for user's products (as owner)
-export const getOwnerRentalsController = async (req, res) => {
+export const getOwnerRentalsController = async (req: Request, res: Response) => {
   try {
-    const ownerId = req.user.userId;
+    const query = req.query as QueryParams;
+    const ownerId = req.user!.userId;
     const filters = {
-      page: req.query.page || 1,
-      limit: req.query.limit || 10,
-      status: req.query.status,
-      deposit_status: req.query.deposit_status,
+      page: query.page || 1,
+      limit: query.limit || 10,
+      status: query.status,
+      deposit_status: query.deposit_status,
     };
 
     const result = await getOwnerRentals(ownerId, filters);
@@ -280,12 +286,12 @@ export const getOwnerRentalsController = async (req, res) => {
 };
 
 // PUT: Update rental status (Admin/Owner only)
-export const updateRentalStatusController = async (req, res) => {
+export const updateRentalStatusController = async (req: Request<{ id: string }>, res: Response) => {
   try {
     const { id } = req.params;
     const { status } = req.body;
-    const userId = req.user.userId;
-    const userRole = req.user.role;
+    const userId = req.user!.userId;
+    const userRole = req.user!.role;
 
     // Check if user is admin or product owner
     const rental = await getRentalById(id);
@@ -318,12 +324,12 @@ export const updateRentalStatusController = async (req, res) => {
 };
 
 // PUT: Update deposit status (Admin/Owner only)
-export const updateDepositStatusController = async (req, res) => {
+export const updateDepositStatusController = async (req: Request<{ id: string }>, res: Response) => {
   try {
     const { id } = req.params;
     const { deposit_status } = req.body;
-    const userId = req.user.userId;
-    const userRole = req.user.role;
+    const userId = req.user!.userId;
+    const userRole = req.user!.role;
 
     // Check if user is admin or product owner
     const rental = await getRentalById(id);

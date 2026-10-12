@@ -59,8 +59,8 @@ export const updateRentalSchema = z.object({
 
 // Schema for rental query parameters
 export const rentalQuerySchema = z.object({
-  page: z.string().transform(Number).default("1"),
-  limit: z.string().transform(Number).default("10"),
+  page: z.string().transform(Number).default(1),
+  limit: z.string().transform(Number).default(10),
   status: z.enum(["pending", "confirmed", "completed", "cancelled"]).optional(),
   deposit_status: z.enum(["pending", "paid", "refunded"]).optional(),
   user_id: z.string().optional(),
@@ -73,18 +73,16 @@ export const rentalQuerySchema = z.object({
 // Schema for updating deposit status
 export const updateDepositStatusSchema = z.object({
   deposit_status: z.enum(["pending", "paid", "refunded"], {
-    errorMap: () => ({
-      message: "Deposit status must be 'pending', 'paid', or 'refunded'",
-    }),
+    error: () => "Deposit status must be 'pending', 'paid', or 'refunded'",
   }),
 });
 
 // Schema for updating rental status
 export const updateRentalStatusSchema = z.object({
   status: z.enum(["pending", "confirmed", "completed", "cancelled"], {
-    errorMap: () => ({
-      message:
-        "Status must be 'pending', 'confirmed', 'completed', or 'cancelled'",
-    }),
+    error: () => "Status must be 'pending', 'confirmed', 'completed', or 'cancelled'",
   }),
 });
+
+export type CreateRentalInput = z.infer<typeof createRentalSchema>;
+export type UpdateRentalInput = z.infer<typeof updateRentalSchema>;

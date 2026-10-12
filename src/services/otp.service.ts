@@ -7,19 +7,19 @@ const generateOTP = () => {
 };
 
 // Storing the OTP in Database
-export const createOtp = async (email) => {
+export const createOtp = async (email: string) => {
   const otp = generateOTP();
   const expiresAt = new Date();
   expiresAt.setMinutes(expiresAt.getMinutes() + 10); // OTP will expire in 10 minutes
 
   try {
     // Delete any existing OTPs for this Email
-    await prisma.OTP.deleteMany({
+    await prisma.oTP.deleteMany({
       where: { email },
     });
 
     // Creating new OTP
-    await prisma.OTP.create({
+    await prisma.oTP.create({
       data: {
         email,
         code: otp,
@@ -37,8 +37,8 @@ export const createOtp = async (email) => {
 };
 
 // Verify OTP
-export const verifyOtp = async (email, otp) => {
-  const otpData = await prisma.OTP.findFirst({
+export const verifyOtp = async (email: string, otp: string) => {
+  const otpData = await prisma.oTP.findFirst({
     where: {
       email,
       code: otp,
@@ -53,7 +53,7 @@ export const verifyOtp = async (email, otp) => {
   }
 
   // Delete the OTP once OTP is used
-  await prisma.OTP.delete({
+  await prisma.oTP.delete({
     where: { id: otpData.id },
   });
   return true;

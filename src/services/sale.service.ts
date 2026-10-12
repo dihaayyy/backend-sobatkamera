@@ -1,7 +1,21 @@
+import type { Prisma, TransactionStatus } from "@prisma/client";
 import prisma from "../config/prisma.js";
+import type {
+  CreateSaleInput,
+  UpdateSaleInput,
+} from "../models/sale.model.js";
+
+export interface SaleFilters {
+  page?: number | string;
+  limit?: number | string;
+  status?: string;
+  user_id?: string;
+  product_id?: string;
+  payment_method?: string;
+}
 
 // Get all sale transactions with filtering
-export const getAllSales = async (filters = {}) => {
+export const getAllSales = async (filters: SaleFilters = {}) => {
   const {
     page = 1,
     limit = 10,
@@ -11,12 +25,12 @@ export const getAllSales = async (filters = {}) => {
     payment_method,
   } = filters;
 
-  const skip = (page - 1) * Number(limit);
-  const where = {};
+  const skip = (Number(page) - 1) * Number(limit);
+  const where: Prisma.SaleTransactionWhereInput = {};
 
   // Filter by status
   if (status) {
-    where.status = status;
+    where.status = status as TransactionStatus;
   }
 
   // Filter by user
@@ -83,7 +97,7 @@ export const getAllSales = async (filters = {}) => {
 };
 
 // Get sale transaction by ID
-export const getSaleById = async (id) => {
+export const getSaleById = async (id: string) => {
   const sale = await prisma.saleTransaction.findUnique({
     where: { sale_transaction_id: id },
     include: {
@@ -118,7 +132,7 @@ export const getSaleById = async (id) => {
 };
 
 // Create new sale transaction
-export const createSale = async (saleData, userId) => {
+export const createSale = async (saleData: CreateSaleInput, userId: string) => {
   // Validate product exists and has sale stock
   const product = await prisma.product.findUnique({
     where: { product_id: saleData.product_id },
@@ -153,7 +167,7 @@ export const createSale = async (saleData, userId) => {
       data: {
         product_id: saleData.product_id,
         user_id: userId,
-        total_harga: product.harga_jual,
+        total_harga: product.harga_jual!, // sudah dicek tidak null di atas
         payment_method: saleData.payment_method || null,
         shipping_address: saleData.shipping_address || null,
         status: "pending",
@@ -195,7 +209,12 @@ export const createSale = async (saleData, userId) => {
 };
 
 // Update sale transaction
-export const updateSale = async (id, saleData, userId, userRole) => {
+export const updateSale = async (
+  id: string,
+  saleData: UpdateSaleInput,
+  userId: string,
+  userRole: string
+) => {
   // Check if sale exists
   const sale = await prisma.saleTransaction.findUnique({
     where: { sale_transaction_id: id },
@@ -254,7 +273,11 @@ export const updateSale = async (id, saleData, userId, userRole) => {
 };
 
 // Cancel sale transaction
-export const cancelSale = async (id, userId, userRole) => {
+export const cancelSale = async (
+  id: string,
+  userId: string,
+  userRole: string
+) => {
   const sale = await prisma.saleTransaction.findUnique({
     where: { sale_transaction_id: id },
     include: {
@@ -310,12 +333,15 @@ export const cancelSale = async (id, userId, userRole) => {
 };
 
 // Get user's purchase history
-export const getUserSales = async (userId, filters = {}) => {
+export const getUserSales = async (
+  userId: string,
+  filters: SaleFilters = {}
+) => {
   const { page = 1, limit = 10, status } = filters;
-  const skip = (page - 1) * Number(limit);
-  const where = { user_id: userId };
+  const skip = (Number(page) - 1) * Number(limit);
+  const where: Prisma.SaleTransactionWhereInput = { user_id: userId };
 
-  if (status) where.status = status;
+  if (status) where.status = status as TransactionStatus;
 
   const [sales, totalSales] = await Promise.all([
     prisma.saleTransaction.findMany({
@@ -357,17 +383,20 @@ export const getUserSales = async (userId, filters = {}) => {
 };
 
 // Get sales for user's products (as owner)
-export const getOwnerSales = async (ownerId, filters = {}) => {
+export const getOwnerSales = async (
+  ownerId: string,
+  filters: SaleFilters = {}
+) => {
   const { page = 1, limit = 10, status } = filters;
-  const skip = (page - 1) * Number(limit);
+  const skip = (Number(page) - 1) * Number(limit);
 
-  const where = {
+  const where: Prisma.SaleTransactionWhereInput = {
     product: {
       owner_id: ownerId,
     },
   };
 
-  if (status) where.status = status;
+  if (status) where.status = status as TransactionStatus;
 
   const [sales, totalSales] = await Promise.all([
     prisma.saleTransaction.findMany({
@@ -409,7 +438,10 @@ export const getOwnerSales = async (ownerId, filters = {}) => {
 };
 
 // Update sale status (Admin/Owner only)
-export const updateSaleStatus = async (id, status) => {
+export const updateSaleStatus = async (
+  id: string,
+  status: TransactionStatus
+) => {
   const sale = await prisma.saleTransaction.findUnique({
     where: { sale_transaction_id: id },
   });

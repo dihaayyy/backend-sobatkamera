@@ -1,7 +1,22 @@
+import type { Prisma } from "@prisma/client";
 import prisma from "../config/prisma.js";
+import type {
+  CreateReviewInput,
+  UpdateReviewInput,
+} from "../models/review.model.js";
+
+export interface ReviewFilters {
+  page?: number | string;
+  limit?: number | string;
+  product_id?: string;
+  user_id?: string;
+  min_rating?: string;
+  max_rating?: string;
+  sort_by?: string;
+}
 
 // Get all reviews with filtering
-export const getAllReviews = async (filters = {}) => {
+export const getAllReviews = async (filters: ReviewFilters = {}) => {
   const {
     page = 1,
     limit = 10,
@@ -12,8 +27,8 @@ export const getAllReviews = async (filters = {}) => {
     sort_by = "newest",
   } = filters;
 
-  const skip = (page - 1) * Number(limit);
-  const where = {};
+  const skip = (Number(page) - 1) * Number(limit);
+  const where: Prisma.ReviewWhereInput = {};
 
   // Filter by product
   if (product_id) {
@@ -27,13 +42,14 @@ export const getAllReviews = async (filters = {}) => {
 
   // Filter by rating range
   if (min_rating || max_rating) {
-    where.rating = {};
-    if (min_rating) where.rating.gte = Number(min_rating);
-    if (max_rating) where.rating.lte = Number(max_rating);
+    const rating: Prisma.IntFilter = {};
+    if (min_rating) rating.gte = Number(min_rating);
+    if (max_rating) rating.lte = Number(max_rating);
+    where.rating = rating;
   }
 
   // Determine sorting
-  let orderBy = { created_at: "desc" }; // default newest
+  let orderBy: Prisma.ReviewOrderByWithRelationInput = { created_at: "desc" }; // default newest
   switch (sort_by) {
     case "oldest":
       orderBy = { created_at: "asc" };
@@ -92,7 +108,10 @@ export const getAllReviews = async (filters = {}) => {
 };
 
 // Get reviews for a specific product
-export const getProductReviews = async (productId, filters = {}) => {
+export const getProductReviews = async (
+  productId: string,
+  filters: ReviewFilters = {}
+) => {
   const {
     page = 1,
     limit = 10,
@@ -101,18 +120,19 @@ export const getProductReviews = async (productId, filters = {}) => {
     sort_by = "newest",
   } = filters;
 
-  const skip = (page - 1) * Number(limit);
-  const where = { product_id: productId };
+  const skip = (Number(page) - 1) * Number(limit);
+  const where: Prisma.ReviewWhereInput = { product_id: productId };
 
   // Filter by rating range
   if (min_rating || max_rating) {
-    where.rating = {};
-    if (min_rating) where.rating.gte = Number(min_rating);
-    if (max_rating) where.rating.lte = Number(max_rating);
+    const rating: Prisma.IntFilter = {};
+    if (min_rating) rating.gte = Number(min_rating);
+    if (max_rating) rating.lte = Number(max_rating);
+    where.rating = rating;
   }
 
   // Determine sorting
-  let orderBy = { created_at: "desc" };
+  let orderBy: Prisma.ReviewOrderByWithRelationInput = { created_at: "desc" };
   switch (sort_by) {
     case "oldest":
       orderBy = { created_at: "asc" };
@@ -169,7 +189,7 @@ export const getProductReviews = async (productId, filters = {}) => {
 };
 
 // Get review by ID
-export const getReviewById = async (id) => {
+export const getReviewById = async (id: string) => {
   const review = await prisma.review.findUnique({
     where: { review_id: id },
     include: {
@@ -204,7 +224,10 @@ export const getReviewById = async (id) => {
 };
 
 // Create new review
-export const createReview = async (reviewData, userId) => {
+export const createReview = async (
+  reviewData: CreateReviewInput,
+  userId: string
+) => {
   // Check if product exists
   const product = await prisma.product.findUnique({
     where: { product_id: reviewData.product_id },
@@ -235,7 +258,7 @@ export const createReview = async (reviewData, userId) => {
   }
 
   // Check if user has purchased or rented this product (optional business rule)
-  const hasTransaction = await prisma.$queryRaw`
+  const hasTransaction = await prisma.$queryRaw<unknown[]>`
     SELECT 1 FROM "RentalTransaction" 
     WHERE "user_id" = ${userId} AND "product_id" = ${reviewData.product_id} AND "status" = 'completed'
     UNION
@@ -285,7 +308,12 @@ export const createReview = async (reviewData, userId) => {
 };
 
 // Update existing review
-export const updateReview = async (id, reviewData, userId, userRole) => {
+export const updateReview = async (
+  id: string,
+  reviewData: UpdateReviewInput,
+  userId: string,
+  userRole: string
+) => {
   // Check if review exists
   const review = await prisma.review.findUnique({
     where: { review_id: id },
@@ -332,7 +360,11 @@ export const updateReview = async (id, reviewData, userId, userRole) => {
 };
 
 // Delete review
-export const deleteReview = async (id, userId, userRole) => {
+export const deleteReview = async (
+  id: string,
+  userId: string,
+  userRole: string
+) => {
   // Check if review exists
   const review = await prisma.review.findUnique({
     where: { review_id: id },
@@ -356,13 +388,16 @@ export const deleteReview = async (id, userId, userRole) => {
 };
 
 // Get user's reviews
-export const getUserReviews = async (userId, filters = {}) => {
+export const getUserReviews = async (
+  userId: string,
+  filters: ReviewFilters = {}
+) => {
   const { page = 1, limit = 10, sort_by = "newest" } = filters;
-  const skip = (page - 1) * Number(limit);
-  const where = { user_id: userId };
+  const skip = (Number(page) - 1) * Number(limit);
+  const where: Prisma.ReviewWhereInput = { user_id: userId };
 
   // Determine sorting
-  let orderBy = { created_at: "desc" };
+  let orderBy: Prisma.ReviewOrderByWithRelationInput = { created_at: "desc" };
   switch (sort_by) {
     case "oldest":
       orderBy = { created_at: "asc" };
@@ -414,18 +449,21 @@ export const getUserReviews = async (userId, filters = {}) => {
 };
 
 // Get reviews for products owned by user
-export const getOwnerProductReviews = async (ownerId, filters = {}) => {
+export const getOwnerProductReviews = async (
+  ownerId: string,
+  filters: ReviewFilters = {}
+) => {
   const { page = 1, limit = 10, sort_by = "newest" } = filters;
-  const skip = (page - 1) * Number(limit);
+  const skip = (Number(page) - 1) * Number(limit);
 
-  const where = {
+  const where: Prisma.ReviewWhereInput = {
     product: {
       owner_id: ownerId,
     },
   };
 
   // Determine sorting
-  let orderBy = { created_at: "desc" };
+  let orderBy: Prisma.ReviewOrderByWithRelationInput = { created_at: "desc" };
   switch (sort_by) {
     case "oldest":
       orderBy = { created_at: "asc" };

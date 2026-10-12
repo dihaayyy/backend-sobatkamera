@@ -1,14 +1,19 @@
+import type { NextFunction, Request, Response } from "express";
 import {
-  createSaleSchema,
-  updateSaleSchema,
-  saleQuerySchema,
-  updateSaleStatusSchema,
-} from "../models/sale.model.js";
+  loginSchema,
+  registerSchema,
+  requestOtpSchema,
+  verifyOtpSchema,
+} from "../models/auth.model.js";
 import { response } from "../utils/response.js";
 
-export const validateCreateSale = (req, res, next) => {
+export const validateRegister = (
+  req: Request,
+  res: Response,
+  next: NextFunction
+) => {
   try {
-    const validation = createSaleSchema.safeParse(req.body);
+    const validation = registerSchema.safeParse(req.body);
     if (!validation.success) {
       return response.validation(res, validation.error.format());
     }
@@ -18,9 +23,13 @@ export const validateCreateSale = (req, res, next) => {
   }
 };
 
-export const validateUpdateSale = (req, res, next) => {
+export const validateVerifyOtp = (
+  req: Request,
+  res: Response,
+  next: NextFunction
+) => {
   try {
-    const validation = updateSaleSchema.safeParse(req.body);
+    const validation = verifyOtpSchema.safeParse(req.body);
     if (!validation.success) {
       return response.validation(res, validation.error.format());
     }
@@ -30,22 +39,29 @@ export const validateUpdateSale = (req, res, next) => {
   }
 };
 
-export const validateSaleQuery = (req, res, next) => {
+export const validateLogin = (
+  req: Request,
+  res: Response,
+  next: NextFunction
+) => {
   try {
-    const validation = saleQuerySchema.safeParse(req.query);
+    const validation = loginSchema.safeParse(req.body);
     if (!validation.success) {
       return response.validation(res, validation.error.format());
     }
-    req.query = validation.data;
     next();
   } catch (error) {
     return response.error(res, "Validation Error", 422, error.message);
   }
 };
 
-export const validateUpdateSaleStatus = (req, res, next) => {
+export const validateRequestOTP = (
+  req: Request,
+  res: Response,
+  next: NextFunction
+) => {
   try {
-    const validation = updateSaleStatusSchema.safeParse(req.body);
+    const validation = requestOtpSchema.safeParse(req.body);
     if (!validation.success) {
       return response.validation(res, validation.error.format());
     }

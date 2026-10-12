@@ -1,15 +1,16 @@
 import jwt from "jsonwebtoken";
 import bcrypt from "bcrypt";
 import prisma from "../config/prisma.js";
+import type { RegisterInput } from "../models/auth.model.js";
 
 // User-related database operations
-const findUserByEmail = async (email) => {
+const findUserByEmail = async (email: string) => {
   return await prisma.user.findUnique({
     where: { email },
   });
 };
 
-const createUser = async (userData) => {
+const createUser = async (userData: RegisterInput) => {
   const salt = await bcrypt.genSalt(10);
   const hashedPassword = await bcrypt.hash(userData.password, salt);
 
@@ -22,12 +23,15 @@ const createUser = async (userData) => {
   });
 };
 
-const validatePassword = async (plainPassword, hashedPassword) => {
+const validatePassword = async (
+  plainPassword: string,
+  hashedPassword: string
+) => {
   return await bcrypt.compare(plainPassword, hashedPassword);
 };
 
 // This is Auth Services
-export const registerUser = async (userData) => {
+export const registerUser = async (userData: RegisterInput) => {
   // Check if user's email is already registered
   const existingUserByEmail = await findUserByEmail(userData.email);
   if (existingUserByEmail) {
@@ -42,7 +46,7 @@ export const registerUser = async (userData) => {
   return userWithoutPassword;
 };
 
-export const verifyUserOtp = async (email, otp) => {
+export const verifyUserOtp = async (email: string, otp: string) => {
   // Find user by Email
   const user = await findUserByEmail(email);
   if (!user) {
@@ -64,7 +68,7 @@ export const verifyUserOtp = async (email, otp) => {
   return userWithoutPassword;
 };
 
-export const loginUser = async (email, password) => {
+export const loginUser = async (email: string, password: string) => {
   // Find user
   const user = await findUserByEmail(email);
   if (!user) {
@@ -89,8 +93,11 @@ export const loginUser = async (email, password) => {
       email: user.email,
       role: user.role,
     },
-    process.env.JWT_SECRET,
-    { expiresIn: process.env.JWT_EXPIRATION || "1d" }
+    process.env.JWT_SECRET as string,
+    {
+      expiresIn: (process.env.JWT_EXPIRATION ||
+        "1d") as jwt.SignOptions["expiresIn"],
+    }
   );
 
   // Return user without password and token for safety

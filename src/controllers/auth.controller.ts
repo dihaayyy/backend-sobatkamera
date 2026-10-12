@@ -1,3 +1,4 @@
+import type { Request, Response } from "express";
 import prisma from "../config/prisma.js";
 import bcrypt from "bcrypt";
 import {
@@ -12,7 +13,7 @@ import {
 import { response } from "../utils/response.js";
 
 // Register user and Send OTP
-export const register = async (req, res) => {
+export const register = async (req: Request, res: Response) => {
   try {
     const { name, email, password } = req.body;
 
@@ -45,7 +46,7 @@ export const register = async (req, res) => {
 };
 
 // Verify OTP
-export const verifyOtp = async (req, res) => {
+export const verifyOtp = async (req: Request, res: Response) => {
   try {
     const { email, otp } = req.body;
 
@@ -82,7 +83,7 @@ export const verifyOtp = async (req, res) => {
 };
 
 // Request OTP if user want to resend
-export const requestOTP = async (req, res) => {
+export const requestOTP = async (req: Request, res: Response) => {
   try {
     const { email } = req.body;
 
@@ -100,7 +101,7 @@ export const requestOTP = async (req, res) => {
   }
 };
 
-export const login = async (req, res) => {
+export const login = async (req: Request, res: Response) => {
   try {
     const { email, password } = req.body;
     const result = await loginUser(email, password);

@@ -1,3 +1,5 @@
+import type { Request, Response } from "express";
+import type { QueryParams } from "../types/express.js";
 import {
   getAllSales,
   getSaleById,
@@ -9,17 +11,19 @@ import {
   updateSaleStatus
 } from "../services/sale.service.js";
 import { response } from "../utils/response.js";
+import type { UpdateSaleInput } from "../models/sale.model.js";
 
 // GET: Get all sale transactions with filtering and pagination (Admin only)
-export const getAllSalesController = async (req, res) => {
+export const getAllSalesController = async (req: Request, res: Response) => {
   try {
+    const query = req.query as QueryParams;
     const filters = {
-      page: req.query.page || 1,
-      limit: req.query.limit || 10,
-      status: req.query.status,
-      user_id: req.query.user_id,
-      product_id: req.query.product_id,
-      payment_method: req.query.payment_method
+      page: query.page || 1,
+      limit: query.limit || 10,
+      status: query.status,
+      user_id: query.user_id,
+      product_id: query.product_id,
+      payment_method: query.payment_method
     };
 
     const result = await getAllSales(filters);
@@ -32,11 +36,11 @@ export const getAllSalesController = async (req, res) => {
 };
 
 // GET: Get sale transaction by ID
-export const getSaleByIdController = async (req, res) => {
+export const getSaleByIdController = async (req: Request<{ id: string }>, res: Response) => {
   try {
     const { id } = req.params;
-    const userId = req.user.userId;
-    const userRole = req.user.role;
+    const userId = req.user!.userId;
+    const userRole = req.user!.role;
     
     const sale = await getSaleById(id);
     
@@ -60,7 +64,7 @@ export const getSaleByIdController = async (req, res) => {
 };
 
 // POST: Create new sale transaction
-export const createSaleController = async (req, res) => {
+export const createSaleController = async (req: Request, res: Response) => {
   try {
     const {
       product_id,
@@ -68,7 +72,7 @@ export const createSaleController = async (req, res) => {
       shipping_address
     } = req.body;
 
-    const userId = req.user.userId;
+    const userId = req.user!.userId;
 
     const saleData = {
       product_id,
@@ -94,15 +98,15 @@ export const createSaleController = async (req, res) => {
 };
 
 // PUT: Update sale transaction
-export const updateSaleController = async (req, res) => {
+export const updateSaleController = async (req: Request<{ id: string }>, res: Response) => {
   try {
     const { id } = req.params;
-    const userId = req.user.userId;
-    const userRole = req.user.role;
+    const userId = req.user!.userId;
+    const userRole = req.user!.role;
     
     // Filter out undefined values
-    const updateData = {};
-    const allowedFields = ['payment_method', 'shipping_address', 'status'];
+    const updateData: UpdateSaleInput = {};
+    const allowedFields = ['payment_method', 'shipping_address', 'status'] as const;
 
     allowedFields.forEach(field => {
       if (req.body[field] !== undefined) {
@@ -127,11 +131,11 @@ export const updateSaleController = async (req, res) => {
 };
 
 // DELETE: Cancel sale transaction
-export const cancelSaleController = async (req, res) => {
+export const cancelSaleController = async (req: Request<{ id: string }>, res: Response) => {
   try {
     const { id } = req.params;
-    const userId = req.user.userId;
-    const userRole = req.user.role;
+    const userId = req.user!.userId;
+    const userRole = req.user!.role;
     
     const sale = await cancelSale(id, userId, userRole);
     
@@ -150,13 +154,14 @@ export const cancelSaleController = async (req, res) => {
 };
 
 // GET: Get user's purchase history
-export const getUserSalesController = async (req, res) => {
+export const getUserSalesController = async (req: Request, res: Response) => {
   try {
-    const userId = req.user.userId;
+    const query = req.query as QueryParams;
+    const userId = req.user!.userId;
     const filters = {
-      page: req.query.page || 1,
-      limit: req.query.limit || 10,
-      status: req.query.status
+      page: query.page || 1,
+      limit: query.limit || 10,
+      status: query.status
     };
 
     const result = await getUserSales(userId, filters);
@@ -169,13 +174,14 @@ export const getUserSalesController = async (req, res) => {
 };
 
 // GET: Get sales for user's products (as owner)
-export const getOwnerSalesController = async (req, res) => {
+export const getOwnerSalesController = async (req: Request, res: Response) => {
   try {
-    const ownerId = req.user.userId;
+    const query = req.query as QueryParams;
+    const ownerId = req.user!.userId;
     const filters = {
-      page: req.query.page || 1,
-      limit: req.query.limit || 10,
-      status: req.query.status
+      page: query.page || 1,
+      limit: query.limit || 10,
+      status: query.status
     };
 
     const result = await getOwnerSales(ownerId, filters);
@@ -188,12 +194,12 @@ export const getOwnerSalesController = async (req, res) => {
 };
 
 // PUT: Update sale status (Admin/Owner only)
-export const updateSaleStatusController = async (req, res) => {
+export const updateSaleStatusController = async (req: Request<{ id: string }>, res: Response) => {
   try {
     const { id } = req.params;
     const { status } = req.body;
-    const userId = req.user.userId;
-    const userRole = req.user.role;
+    const userId = req.user!.userId;
+    const userRole = req.user!.role;
 
     // Check if user is admin or product owner
     const sale = await getSaleById(id);

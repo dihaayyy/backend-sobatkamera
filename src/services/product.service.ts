@@ -1,7 +1,30 @@
+import type { Prisma, ProductVerificationStatus } from "@prisma/client";
 import prisma from "../config/prisma.js";
 
+export interface ProductFilters {
+  page?: number | string;
+  limit?: number | string;
+  search?: string;
+  min_price_sewa?: string;
+  max_price_sewa?: string;
+  min_price_jual?: string;
+  max_price_jual?: string;
+  status?: string;
+  owner_id?: string;
+}
+
+export interface CreateProductData {
+  nama_kamera: string;
+  deskripsi?: string;
+  stok_sewa: number;
+  stok_jual: number;
+  harga_sewa_per_hari: number | null;
+  harga_jual: number | null;
+  owner_id: string;
+}
+
 // Get all products with filtering
-export const getAllProducts = async (filters = {}) => {
+export const getAllProducts = async (filters: ProductFilters = {}) => {
   const {
     page = 1,
     limit = 10,
@@ -14,8 +37,8 @@ export const getAllProducts = async (filters = {}) => {
     owner_id,
   } = filters;
 
-  const skip = (page - 1) * Number(limit);
-  const where = {};
+  const skip = (Number(page) - 1) * Number(limit);
+  const where: Prisma.ProductWhereInput = {};
 
   // Search by camera name or description
   if (search) {
@@ -27,21 +50,23 @@ export const getAllProducts = async (filters = {}) => {
 
   // Filter by rental price range
   if (min_price_sewa || max_price_sewa) {
-    where.harga_sewa_per_hari = {};
-    if (min_price_sewa) where.harga_sewa_per_hari.gte = Number(min_price_sewa);
-    if (max_price_sewa) where.harga_sewa_per_hari.lte = Number(max_price_sewa);
+    const hargaSewa: Prisma.DecimalNullableFilter = {};
+    if (min_price_sewa) hargaSewa.gte = Number(min_price_sewa);
+    if (max_price_sewa) hargaSewa.lte = Number(max_price_sewa);
+    where.harga_sewa_per_hari = hargaSewa;
   }
 
   // Filter by sale price range
   if (min_price_jual || max_price_jual) {
-    where.harga_jual = {};
-    if (min_price_jual) where.harga_jual.gte = Number(min_price_jual);
-    if (max_price_jual) where.harga_jual.lte = Number(max_price_jual);
+    const hargaJual: Prisma.DecimalNullableFilter = {};
+    if (min_price_jual) hargaJual.gte = Number(min_price_jual);
+    if (max_price_jual) hargaJual.lte = Number(max_price_jual);
+    where.harga_jual = hargaJual;
   }
 
   // Filter by status
   if (status) {
-    where.status = status;
+    where.status = status as ProductVerificationStatus;
   }
 
   // Filter by owner
@@ -95,7 +120,7 @@ export const getAllProducts = async (filters = {}) => {
 };
 
 // Get product by ID
-export const getProductById = async (id) => {
+export const getProductById = async (id: string) => {
   const product = await prisma.product.findUnique({
     where: { product_id: id },
     include: {
@@ -144,7 +169,7 @@ export const getProductById = async (id) => {
 };
 
 // Create new product
-export const createProduct = async (productData) => {
+export const createProduct = async (productData: CreateProductData) => {
   // Validate owner exists
   const owner = await prisma.user.findUnique({
     where: { user_id: productData.owner_id },
@@ -181,7 +206,12 @@ export const createProduct = async (productData) => {
 };
 
 // Update existing product
-export const updateProduct = async (id, productData, userId, userRole) => {
+export const updateProduct = async (
+  id: string,
+  productData: Prisma.ProductUpdateInput,
+  userId: string,
+  userRole: string
+) => {
   // Check if product exists
   const product = await prisma.product.findUnique({
     where: { product_id: id },
@@ -216,7 +246,11 @@ export const updateProduct = async (id, productData, userId, userRole) => {
 };
 
 // Delete product
-export const deleteProduct = async (id, userId, userRole) => {
+export const deleteProduct = async (
+  id: string,
+  userId: string,
+  userRole: string
+) => {
   // Check if product exists
   const product = await prisma.product.findUnique({
     where: { product_id: id },
@@ -240,13 +274,16 @@ export const deleteProduct = async (id, userId, userRole) => {
 };
 
 // Get products by owner
-export const getProductsByOwner = async (ownerId, filters = {}) => {
+export const getProductsByOwner = async (
+  ownerId: string,
+  filters: ProductFilters = {}
+) => {
   const { page = 1, limit = 10, status } = filters;
-  const skip = (page - 1) * Number(limit);
-  const where = { owner_id: ownerId };
+  const skip = (Number(page) - 1) * Number(limit);
+  const where: Prisma.ProductWhereInput = { owner_id: ownerId };
 
   if (status) {
-    where.status = status;
+    where.status = status as ProductVerificationStatus;
   }
 
   const [products, totalProducts] = await Promise.all([
@@ -278,7 +315,10 @@ export const getProductsByOwner = async (ownerId, filters = {}) => {
 };
 
 // Admin function to update product status
-export const updateProductStatus = async (id, status) => {
+export const updateProductStatus = async (
+  id: string,
+  status: ProductVerificationStatus
+) => {
   const product = await prisma.product.findUnique({
     where: { product_id: id },
   });

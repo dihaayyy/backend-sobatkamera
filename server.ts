@@ -1,4 +1,4 @@
-import express from "express";
+import express, { type NextFunction, type Request, type Response } from "express";
 import cors from "cors";
 import dotenv from "dotenv";
 import morgan from "morgan";
@@ -51,7 +51,7 @@ app.use(errorHandler);
 app.use(notFoundHandler);
 
 // Optional: Error handler middleware (tidak wajib, tapi best practice)
-app.use((err, req, res, next) => {
+app.use((err: Error, req: Request, res: Response, next: NextFunction) => {
   console.error(err.stack);
   res
     .status(500)

@@ -1,14 +1,19 @@
+import type { NextFunction, Request, Response } from "express";
 import {
-  loginSchema,
-  registerSchema,
-  requestOtpSchema,
-  verifyOtpSchema,
-} from "../models/auth.model.js";
+  createReviewSchema,
+  updateReviewSchema,
+  reviewQuerySchema,
+  productReviewsSchema,
+} from "../models/review.model.js";
 import { response } from "../utils/response.js";
 
-export const validateRegister = (req, res, next) => {
+export const validateCreateReview = (
+  req: Request,
+  res: Response,
+  next: NextFunction
+) => {
   try {
-    const validation = registerSchema.safeParse(req.body);
+    const validation = createReviewSchema.safeParse(req.body);
     if (!validation.success) {
       return response.validation(res, validation.error.format());
     }
@@ -18,9 +23,13 @@ export const validateRegister = (req, res, next) => {
   }
 };
 
-export const validateVerifyOtp = (req, res, next) => {
+export const validateUpdateReview = (
+  req: Request,
+  res: Response,
+  next: NextFunction
+) => {
   try {
-    const validation = verifyOtpSchema.safeParse(req.body);
+    const validation = updateReviewSchema.safeParse(req.body);
     if (!validation.success) {
       return response.validation(res, validation.error.format());
     }
@@ -30,21 +39,30 @@ export const validateVerifyOtp = (req, res, next) => {
   }
 };
 
-export const validateLogin = (req, res, next) => {
+export const validateReviewQuery = (
+  req: Request,
+  res: Response,
+  next: NextFunction
+) => {
   try {
-    const validation = loginSchema.safeParse(req.body);
+    const validation = reviewQuerySchema.safeParse(req.query);
     if (!validation.success) {
       return response.validation(res, validation.error.format());
     }
+    // req.query read-only di Express 5; controller sudah memberi default sendiri
     next();
   } catch (error) {
     return response.error(res, "Validation Error", 422, error.message);
   }
 };
 
-export const validateRequestOTP = (req, res, next) => {
+export const validateProductReviews = (
+  req: Request,
+  res: Response,
+  next: NextFunction
+) => {
   try {
-    const validation = requestOtpSchema.safeParse(req.body);
+    const validation = productReviewsSchema.safeParse(req.params);
     if (!validation.success) {
       return response.validation(res, validation.error.format());
     }
