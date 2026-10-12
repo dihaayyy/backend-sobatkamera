@@ -1,3 +1,5 @@
+import type { Request, Response } from "express";
+import type { QueryParams } from "../types/express.js";
 import {
   getAllReviews,
   getProductReviews,
@@ -9,18 +11,20 @@ import {
   getOwnerProductReviews,
 } from "../services/review.service.js";
 import { response } from "../utils/response.js";
+import type { UpdateReviewInput } from "../models/review.model.js";
 
 // GET: Get all reviews with filtering and pagination (Admin only)
-export const getAllReviewsController = async (req, res) => {
+export const getAllReviewsController = async (req: Request, res: Response) => {
   try {
+    const query = req.query as QueryParams;
     const filters = {
-      page: req.query.page || 1,
-      limit: req.query.limit || 10,
-      product_id: req.query.product_id,
-      user_id: req.query.user_id,
-      min_rating: req.query.min_rating,
-      max_rating: req.query.max_rating,
-      sort_by: req.query.sort_by || "newest",
+      page: query.page || 1,
+      limit: query.limit || 10,
+      product_id: query.product_id,
+      user_id: query.user_id,
+      min_rating: query.min_rating,
+      max_rating: query.max_rating,
+      sort_by: query.sort_by || "newest",
     };
 
     const result = await getAllReviews(filters);
@@ -33,15 +37,16 @@ export const getAllReviewsController = async (req, res) => {
 };
 
 // GET: Get reviews for a specific product (Public)
-export const getProductReviewsController = async (req, res) => {
+export const getProductReviewsController = async (req: Request<{ product_id: string }>, res: Response) => {
   try {
+    const query = req.query as QueryParams;
     const { product_id } = req.params;
     const filters = {
-      page: req.query.page || 1,
-      limit: req.query.limit || 10,
-      min_rating: req.query.min_rating,
-      max_rating: req.query.max_rating,
-      sort_by: req.query.sort_by || "newest",
+      page: query.page || 1,
+      limit: query.limit || 10,
+      min_rating: query.min_rating,
+      max_rating: query.max_rating,
+      sort_by: query.sort_by || "newest",
     };
 
     const result = await getProductReviews(product_id, filters);
@@ -63,7 +68,7 @@ export const getProductReviewsController = async (req, res) => {
 };
 
 // GET: Get review by ID
-export const getReviewByIdController = async (req, res) => {
+export const getReviewByIdController = async (req: Request<{ id: string }>, res: Response) => {
   try {
     const { id } = req.params;
     const review = await getReviewById(id);
@@ -79,11 +84,11 @@ export const getReviewByIdController = async (req, res) => {
 };
 
 // POST: Create new review
-export const createReviewController = async (req, res) => {
+export const createReviewController = async (req: Request, res: Response) => {
   try {
     const { product_id, rating, comment } = req.body;
 
-    const userId = req.user.userId;
+    const userId = req.user!.userId;
 
     const reviewData = {
       product_id,
@@ -112,15 +117,15 @@ export const createReviewController = async (req, res) => {
 };
 
 // PUT: Update review
-export const updateReviewController = async (req, res) => {
+export const updateReviewController = async (req: Request<{ id: string }>, res: Response) => {
   try {
     const { id } = req.params;
-    const userId = req.user.userId;
-    const userRole = req.user.role;
+    const userId = req.user!.userId;
+    const userRole = req.user!.role;
 
     // Filter out undefined values
-    const updateData = {};
-    const allowedFields = ["rating", "comment"];
+    const updateData: UpdateReviewInput = {};
+    const allowedFields = ["rating", "comment"] as const;
 
     allowedFields.forEach((field) => {
       if (req.body[field] !== undefined) {
@@ -148,11 +153,11 @@ export const updateReviewController = async (req, res) => {
 };
 
 // DELETE: Delete review
-export const deleteReviewController = async (req, res) => {
+export const deleteReviewController = async (req: Request<{ id: string }>, res: Response) => {
   try {
     const { id } = req.params;
-    const userId = req.user.userId;
-    const userRole = req.user.role;
+    const userId = req.user!.userId;
+    const userRole = req.user!.role;
 
     await deleteReview(id, userId, userRole);
 
@@ -170,13 +175,14 @@ export const deleteReviewController = async (req, res) => {
 };
 
 // GET: Get user's reviews
-export const getUserReviewsController = async (req, res) => {
+export const getUserReviewsController = async (req: Request, res: Response) => {
   try {
-    const userId = req.user.userId;
+    const query = req.query as QueryParams;
+    const userId = req.user!.userId;
     const filters = {
-      page: req.query.page || 1,
-      limit: req.query.limit || 10,
-      sort_by: req.query.sort_by || "newest",
+      page: query.page || 1,
+      limit: query.limit || 10,
+      sort_by: query.sort_by || "newest",
     };
 
     const result = await getUserReviews(userId, filters);
@@ -194,13 +200,14 @@ export const getUserReviewsController = async (req, res) => {
 };
 
 // GET: Get reviews for user's products (as owner)
-export const getOwnerProductReviewsController = async (req, res) => {
+export const getOwnerProductReviewsController = async (req: Request, res: Response) => {
   try {
-    const ownerId = req.user.userId;
+    const query = req.query as QueryParams;
+    const ownerId = req.user!.userId;
     const filters = {
-      page: req.query.page || 1,
-      limit: req.query.limit || 10,
-      sort_by: req.query.sort_by || "newest",
+      page: query.page || 1,
+      limit: query.limit || 10,
+      sort_by: query.sort_by || "newest",
     };
 
     const result = await getOwnerProductReviews(ownerId, filters);

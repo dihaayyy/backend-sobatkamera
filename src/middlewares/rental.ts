@@ -1,3 +1,4 @@
+import type { NextFunction, Request, Response } from "express";
 import {
   createRentalSchema,
   updateRentalSchema,
@@ -7,7 +8,11 @@ import {
 } from "../models/rental.model.js";
 import { response } from "../utils/response.js";
 
-export const validateCreateRental = (req, res, next) => {
+export const validateCreateRental = (
+  req: Request,
+  res: Response,
+  next: NextFunction
+) => {
   try {
     const validation = createRentalSchema.safeParse(req.body);
     if (!validation.success) {
@@ -19,7 +24,11 @@ export const validateCreateRental = (req, res, next) => {
   }
 };
 
-export const validateUpdateRental = (req, res, next) => {
+export const validateUpdateRental = (
+  req: Request,
+  res: Response,
+  next: NextFunction
+) => {
   try {
     const validation = updateRentalSchema.safeParse(req.body);
     if (!validation.success) {
@@ -31,20 +40,28 @@ export const validateUpdateRental = (req, res, next) => {
   }
 };
 
-export const validateRentalQuery = (req, res, next) => {
+export const validateRentalQuery = (
+  req: Request,
+  res: Response,
+  next: NextFunction
+) => {
   try {
     const validation = rentalQuerySchema.safeParse(req.query);
     if (!validation.success) {
       return response.validation(res, validation.error.format());
     }
-    req.query = validation.data;
+    // req.query read-only di Express 5; controller sudah memberi default sendiri
     next();
   } catch (error) {
     return response.error(res, "Validation Error", 422, error.message);
   }
 };
 
-export const validateUpdateRentalStatus = (req, res, next) => {
+export const validateUpdateRentalStatus = (
+  req: Request,
+  res: Response,
+  next: NextFunction
+) => {
   try {
     const validation = updateRentalStatusSchema.safeParse(req.body);
     if (!validation.success) {
@@ -56,7 +73,11 @@ export const validateUpdateRentalStatus = (req, res, next) => {
   }
 };
 
-export const validateUpdateDepositStatus = (req, res, next) => {
+export const validateUpdateDepositStatus = (
+  req: Request,
+  res: Response,
+  next: NextFunction
+) => {
   try {
     const validation = updateDepositStatusSchema.safeParse(req.body);
     if (!validation.success) {

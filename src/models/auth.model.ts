@@ -20,3 +20,5 @@ export const loginSchema = z.object({
 export const requestOtpSchema = z.object({
   email: z.string().email("Invalid email format"),
 });
+
+export type RegisterInput = z.infer<typeof registerSchema>;

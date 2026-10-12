@@ -1,3 +1,4 @@
+import type { NextFunction, Request, Response } from "express";
 import {
   createProductSchema,
   updateProductSchema,
@@ -6,7 +7,11 @@ import {
 import { response } from "../utils/response.js";
 import { z } from "zod";
 
-export const validateCreateProduct = (req, res, next) => {
+export const validateCreateProduct = (
+  req: Request,
+  res: Response,
+  next: NextFunction
+) => {
   try {
     const validation = createProductSchema.safeParse(req.body);
     if (!validation.success) {
@@ -18,7 +23,11 @@ export const validateCreateProduct = (req, res, next) => {
   }
 };
 
-export const validateUpdateProduct = (req, res, next) => {
+export const validateUpdateProduct = (
+  req: Request,
+  res: Response,
+  next: NextFunction
+) => {
   try {
     const validation = updateProductSchema.safeParse(req.body);
     if (!validation.success) {
@@ -30,7 +39,11 @@ export const validateUpdateProduct = (req, res, next) => {
   }
 };
 
-export const validateProductQuery = (req, res, next) => {
+export const validateProductQuery = (
+  req: Request,
+  res: Response,
+  next: NextFunction
+) => {
   try {
     const validation = productQuerySchema.safeParse(req.query);
     if (!validation.success) {
@@ -42,13 +55,15 @@ export const validateProductQuery = (req, res, next) => {
   }
 };
 
-export const validateUpdateProductStatus = (req, res, next) => {
+export const validateUpdateProductStatus = (
+  req: Request,
+  res: Response,
+  next: NextFunction
+) => {
   try {
     const statusSchema = z.object({
       status: z.enum(["pending_verification", "published"], {
-        errorMap: () => ({
-          message: "Status must be 'pending_verification' or 'published'",
-        }),
+        error: () => "Status must be 'pending_verification' or 'published'",
       }),
     });
 

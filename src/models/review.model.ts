@@ -30,8 +30,8 @@ export const updateReviewSchema = z.object({
 
 // Schema for review query parameters
 export const reviewQuerySchema = z.object({
-  page: z.string().transform(Number).default("1"),
-  limit: z.string().transform(Number).default("10"),
+  page: z.string().transform(Number).default(1),
+  limit: z.string().transform(Number).default(10),
   product_id: z.string().optional(),
   user_id: z.string().optional(),
   min_rating: z.string().transform(Number).optional(),
@@ -45,3 +45,6 @@ export const reviewQuerySchema = z.object({
 export const productReviewsSchema = z.object({
   product_id: z.string().min(1, "Product ID is required"),
 });
+
+export type CreateReviewInput = z.infer<typeof createReviewSchema>;
+export type UpdateReviewInput = z.infer<typeof updateReviewSchema>;

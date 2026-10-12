@@ -7,8 +7,8 @@ dotenv.config();
 const prisma = new PrismaClient();
 
 async function main() {
-  const adminEmail = process.env.ADMIN_EMAIL;
-  const adminName = process.env.ADMIN_NAME;
+  const adminEmail = process.env.ADMIN_EMAIL as string;
+  const adminName = process.env.ADMIN_NAME as string;
   const adminPassword = process.env.ADMIN_PASSWORD;
 
   if (!adminPassword) {

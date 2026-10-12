@@ -1,14 +1,19 @@
+import type { NextFunction, Request, Response } from "express";
 import {
-  createReviewSchema,
-  updateReviewSchema,
-  reviewQuerySchema,
-  productReviewsSchema,
-} from "../models/review.model.js";
+  createSaleSchema,
+  updateSaleSchema,
+  saleQuerySchema,
+  updateSaleStatusSchema,
+} from "../models/sale.model.js";
 import { response } from "../utils/response.js";
 
-export const validateCreateReview = (req, res, next) => {
+export const validateCreateSale = (
+  req: Request,
+  res: Response,
+  next: NextFunction
+) => {
   try {
-    const validation = createReviewSchema.safeParse(req.body);
+    const validation = createSaleSchema.safeParse(req.body);
     if (!validation.success) {
       return response.validation(res, validation.error.format());
     }
@@ -18,9 +23,13 @@ export const validateCreateReview = (req, res, next) => {
   }
 };
 
-export const validateUpdateReview = (req, res, next) => {
+export const validateUpdateSale = (
+  req: Request,
+  res: Response,
+  next: NextFunction
+) => {
   try {
-    const validation = updateReviewSchema.safeParse(req.body);
+    const validation = updateSaleSchema.safeParse(req.body);
     if (!validation.success) {
       return response.validation(res, validation.error.format());
     }
@@ -30,22 +39,30 @@ export const validateUpdateReview = (req, res, next) => {
   }
 };
 
-export const validateReviewQuery = (req, res, next) => {
+export const validateSaleQuery = (
+  req: Request,
+  res: Response,
+  next: NextFunction
+) => {
   try {
-    const validation = reviewQuerySchema.safeParse(req.query);
+    const validation = saleQuerySchema.safeParse(req.query);
     if (!validation.success) {
       return response.validation(res, validation.error.format());
     }
-    req.query = validation.data;
+    // req.query read-only di Express 5; controller sudah memberi default sendiri
     next();
   } catch (error) {
     return response.error(res, "Validation Error", 422, error.message);
   }
 };
 
-export const validateProductReviews = (req, res, next) => {
+export const validateUpdateSaleStatus = (
+  req: Request,
+  res: Response,
+  next: NextFunction
+) => {
   try {
-    const validation = productReviewsSchema.safeParse(req.params);
+    const validation = updateSaleStatusSchema.safeParse(req.body);
     if (!validation.success) {
       return response.validation(res, validation.error.format());
     }

@@ -1,8 +1,29 @@
+import type {
+  DepositStatus,
+  Prisma,
+  TransactionStatus,
+} from "@prisma/client";
 import prisma from "../config/prisma.js";
+import type {
+  CreateRentalInput,
+  UpdateRentalInput,
+} from "../models/rental.model.js";
+
+export interface RentalFilters {
+  page?: number | string;
+  limit?: number | string;
+  status?: string;
+  deposit_status?: string;
+  user_id?: string;
+  product_id?: string;
+  start_date?: string;
+  end_date?: string;
+  payment_method?: string;
+}
 
 // Get all rental transactions with filtering
 // Get all rental transactions with filtering
-export const getAllRentals = async (filters = {}) => {
+export const getAllRentals = async (filters: RentalFilters = {}) => {
   const {
     page = 1,
     limit = 10,
@@ -15,17 +36,17 @@ export const getAllRentals = async (filters = {}) => {
     payment_method, // ✅ TAMBAHAN BARU
   } = filters;
 
-  const skip = (page - 1) * Number(limit);
-  const where = {};
+  const skip = (Number(page) - 1) * Number(limit);
+  const where: Prisma.RentalTransactionWhereInput = {};
 
   // Filter by status
   if (status) {
-    where.status = status;
+    where.status = status as TransactionStatus;
   }
 
   // Filter by deposit status
   if (deposit_status) {
-    where.deposit_status = deposit_status;
+    where.deposit_status = deposit_status as DepositStatus;
   }
 
   // Filter by user
@@ -45,9 +66,10 @@ export const getAllRentals = async (filters = {}) => {
 
   // Filter by date range
   if (start_date || end_date) {
-    where.tanggal_mulai = {};
-    if (start_date) where.tanggal_mulai.gte = new Date(start_date);
-    if (end_date) where.tanggal_mulai.lte = new Date(end_date);
+    const tanggalMulai: Prisma.DateTimeFilter = {};
+    if (start_date) tanggalMulai.gte = new Date(start_date);
+    if (end_date) tanggalMulai.lte = new Date(end_date);
+    where.tanggal_mulai = tanggalMulai;
   }
 
   const [rentals, totalRentals] = await Promise.all([
@@ -99,7 +121,7 @@ export const getAllRentals = async (filters = {}) => {
 };
 
 // Get rental transaction by ID
-export const getRentalById = async (id) => {
+export const getRentalById = async (id: string) => {
   const rental = await prisma.rentalTransaction.findUnique({
     where: { rental_transaction_id: id },
     include: {
@@ -134,7 +156,10 @@ export const getRentalById = async (id) => {
 };
 
 // Create new rental transaction
-export const createRental = async (rentalData, userId) => {
+export const createRental = async (
+  rentalData: CreateRentalInput,
+  userId: string
+) => {
   // Validate product exists and has rental stock
   const product = await prisma.product.findUnique({
     where: { product_id: rentalData.product_id },
@@ -165,8 +190,10 @@ export const createRental = async (rentalData, userId) => {
   // Calculate rental duration and total price
   const startDate = new Date(rentalData.tanggal_mulai);
   const endDate = new Date(rentalData.tanggal_selesai);
-  const rentalDays = Math.ceil((endDate - startDate) / (1000 * 60 * 60 * 24));
-  const totalHarga = product.harga_sewa_per_hari * rentalDays;
+  const rentalDays = Math.ceil(
+    (endDate.getTime() - startDate.getTime()) / (1000 * 60 * 60 * 24)
+  );
+  const totalHarga = Number(product.harga_sewa_per_hari) * rentalDays;
 
   // Check for overlapping rentals (optional - for preventing double booking)
   const overlappingRental = await prisma.rentalTransaction.findFirst({
@@ -246,7 +273,12 @@ export const createRental = async (rentalData, userId) => {
 };
 
 // Update rental transaction
-export const updateRental = async (id, rentalData, userId, userRole) => {
+export const updateRental = async (
+  id: string,
+  rentalData: UpdateRentalInput,
+  userId: string,
+  userRole: string
+) => {
   // Check if rental exists
   const rental = await prisma.rentalTransaction.findUnique({
     where: { rental_transaction_id: id },
@@ -274,39 +306,33 @@ export const updateRental = async (id, rentalData, userId, userRole) => {
     throw new Error("Cannot update completed or cancelled rental");
   }
 
-  const updateData = {};
-  const allowedFields = [
-    "tanggal_mulai",
-    "tanggal_selesai",
-    "deposit_amount",
-    "payment_method", // ✅ TAMBAHAN BARU
-    "status",
-    "deposit_status",
-  ];
+  const {
+    tanggal_mulai,
+    tanggal_selesai,
+    deposit_amount,
+    payment_method, // ✅ TAMBAHAN BARU
+    status,
+    deposit_status,
+  } = rentalData;
 
-  allowedFields.forEach((field) => {
-    if (rentalData[field] !== undefined) {
-      if (field === "deposit_amount") {
-        updateData[field] = parseFloat(rentalData[field]);
-      } else {
-        updateData[field] = rentalData[field];
-      }
-    }
-  });
+  const updateData: Prisma.RentalTransactionUpdateInput = {};
+  if (deposit_amount !== undefined) updateData.deposit_amount = deposit_amount;
+  if (payment_method !== undefined) updateData.payment_method = payment_method;
+  if (status !== undefined) updateData.status = status;
+  if (deposit_status !== undefined) updateData.deposit_status = deposit_status;
 
   // Recalculate total price if dates are updated
-  if (updateData.tanggal_mulai || updateData.tanggal_selesai) {
-    const startDate = new Date(
-      updateData.tanggal_mulai || rental.tanggal_mulai
+  if (tanggal_mulai || tanggal_selesai) {
+    const startDate = new Date(tanggal_mulai || rental.tanggal_mulai);
+    const endDate = new Date(tanggal_selesai || rental.tanggal_selesai);
+    const rentalDays = Math.ceil(
+      (endDate.getTime() - startDate.getTime()) / (1000 * 60 * 60 * 24)
     );
-    const endDate = new Date(
-      updateData.tanggal_selesai || rental.tanggal_selesai
-    );
-    const rentalDays = Math.ceil((endDate - startDate) / (1000 * 60 * 60 * 24));
-    updateData.total_harga = rental.product.harga_sewa_per_hari * rentalDays;
+    updateData.total_harga =
+      Number(rental.product.harga_sewa_per_hari) * rentalDays;
 
-    if (updateData.tanggal_mulai) updateData.tanggal_mulai = startDate;
-    if (updateData.tanggal_selesai) updateData.tanggal_selesai = endDate;
+    if (tanggal_mulai) updateData.tanggal_mulai = startDate;
+    if (tanggal_selesai) updateData.tanggal_selesai = endDate;
   }
 
   const updatedRental = await prisma.rentalTransaction.update({
@@ -340,7 +366,11 @@ export const updateRental = async (id, rentalData, userId, userRole) => {
 };
 
 // Cancel rental transaction
-export const cancelRental = async (id, userId, userRole) => {
+export const cancelRental = async (
+  id: string,
+  userId: string,
+  userRole: string
+) => {
   const rental = await prisma.rentalTransaction.findUnique({
     where: { rental_transaction_id: id },
     include: {
@@ -401,13 +431,16 @@ export const cancelRental = async (id, userId, userRole) => {
 };
 
 // Get user's rental history
-export const getUserRentals = async (userId, filters = {}) => {
+export const getUserRentals = async (
+  userId: string,
+  filters: RentalFilters = {}
+) => {
   const { page = 1, limit = 10, status, deposit_status } = filters;
-  const skip = (page - 1) * Number(limit);
-  const where = { user_id: userId };
+  const skip = (Number(page) - 1) * Number(limit);
+  const where: Prisma.RentalTransactionWhereInput = { user_id: userId };
 
-  if (status) where.status = status;
-  if (deposit_status) where.deposit_status = deposit_status;
+  if (status) where.status = status as TransactionStatus;
+  if (deposit_status) where.deposit_status = deposit_status as DepositStatus;
 
   const [rentals, totalRentals] = await Promise.all([
     prisma.rentalTransaction.findMany({
@@ -449,18 +482,21 @@ export const getUserRentals = async (userId, filters = {}) => {
 };
 
 // Get rentals for user's products (as owner)
-export const getOwnerRentals = async (ownerId, filters = {}) => {
+export const getOwnerRentals = async (
+  ownerId: string,
+  filters: RentalFilters = {}
+) => {
   const { page = 1, limit = 10, status, deposit_status } = filters;
-  const skip = (page - 1) * Number(limit);
+  const skip = (Number(page) - 1) * Number(limit);
 
-  const where = {
+  const where: Prisma.RentalTransactionWhereInput = {
     product: {
       owner_id: ownerId,
     },
   };
 
-  if (status) where.status = status;
-  if (deposit_status) where.deposit_status = deposit_status;
+  if (status) where.status = status as TransactionStatus;
+  if (deposit_status) where.deposit_status = deposit_status as DepositStatus;
 
   const [rentals, totalRentals] = await Promise.all([
     prisma.rentalTransaction.findMany({
@@ -502,7 +538,10 @@ export const getOwnerRentals = async (ownerId, filters = {}) => {
 };
 
 // Update rental status (Admin/Owner only)
-export const updateRentalStatus = async (id, status) => {
+export const updateRentalStatus = async (
+  id: string,
+  status: TransactionStatus
+) => {
   const rental = await prisma.rentalTransaction.findUnique({
     where: { rental_transaction_id: id },
   });
@@ -542,7 +581,10 @@ export const updateRentalStatus = async (id, status) => {
 };
 
 // Update deposit status (Admin/Owner only)
-export const updateDepositStatus = async (id, depositStatus) => {
+export const updateDepositStatus = async (
+  id: string,
+  depositStatus: DepositStatus
+) => {
   const rental = await prisma.rentalTransaction.findUnique({
     where: { rental_transaction_id: id },
   });

@@ -55,8 +55,8 @@ export const updateProductSchema = z.object({
 
 // Schema for product query parameters
 export const productQuerySchema = z.object({
-  page: z.string().transform(Number).default("1"),
-  limit: z.string().transform(Number).default("10"),
+  page: z.string().transform(Number).default(1),
+  limit: z.string().transform(Number).default(10),
   search: z.string().optional(),
   min_price_sewa: z.string().transform(Number).optional(),
   max_price_sewa: z.string().transform(Number).optional(),

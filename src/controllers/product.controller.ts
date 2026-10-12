@@ -1,3 +1,5 @@
+import type { Request, Response } from "express";
+import type { QueryParams } from "../types/express.js";
 import {
   getAllProducts,
   getProductById,
@@ -8,20 +10,22 @@ import {
   updateProductStatus,
 } from "../services/product.service.js";
 import { response } from "../utils/response.js";
+import type { Prisma } from "@prisma/client";
 
 // GET: Get all products with filtering and pagination
-export const getAllProductsController = async (req, res) => {
+export const getAllProductsController = async (req: Request, res: Response) => {
   try {
+    const query = req.query as QueryParams;
     const filters = {
-      page: req.query.page || 1,
-      limit: req.query.limit || 10,
-      search: req.query.search,
-      min_price_sewa: req.query.min_price_sewa,
-      max_price_sewa: req.query.max_price_sewa,
-      min_price_jual: req.query.min_price_jual,
-      max_price_jual: req.query.max_price_jual,
-      status: req.query.status,
-      owner_id: req.query.owner_id,
+      page: query.page || 1,
+      limit: query.limit || 10,
+      search: query.search,
+      min_price_sewa: query.min_price_sewa,
+      max_price_sewa: query.max_price_sewa,
+      min_price_jual: query.min_price_jual,
+      max_price_jual: query.max_price_jual,
+      status: query.status,
+      owner_id: query.owner_id,
     };
 
     const result = await getAllProducts(filters);
@@ -34,7 +38,7 @@ export const getAllProductsController = async (req, res) => {
 };
 
 // GET: Get product by ID
-export const getProductByIdController = async (req, res) => {
+export const getProductByIdController = async (req: Request<{ id: string }>, res: Response) => {
   try {
     const { id } = req.params;
     const product = await getProductById(id);
@@ -50,7 +54,7 @@ export const getProductByIdController = async (req, res) => {
 };
 
 // POST: Create new product
-export const createProductController = async (req, res) => {
+export const createProductController = async (req: Request, res: Response) => {
   try {
     const {
       nama_kamera,
@@ -62,7 +66,7 @@ export const createProductController = async (req, res) => {
     } = req.body;
 
     // Get owner_id from authenticated user
-    const owner_id = req.user.userId;
+    const owner_id = req.user!.userId;
 
     const productData = {
       nama_kamera,
@@ -94,14 +98,14 @@ export const createProductController = async (req, res) => {
 };
 
 // PUT: Update product
-export const updateProductController = async (req, res) => {
+export const updateProductController = async (req: Request<{ id: string }>, res: Response) => {
   try {
     const { id } = req.params;
-    const userId = req.user.userId;
-    const userRole = req.user.role;
+    const userId = req.user!.userId;
+    const userRole = req.user!.role;
 
     // Filter out undefined values
-    const updateData = {};
+    const updateData: Prisma.ProductUpdateInput = {};
     const allowedFields = [
       "nama_kamera",
       "deskripsi",
@@ -109,7 +113,7 @@ export const updateProductController = async (req, res) => {
       "stok_jual",
       "harga_sewa_per_hari",
       "harga_jual",
-    ];
+    ] as const;
 
     allowedFields.forEach((field) => {
       if (req.body[field] !== undefined) {
@@ -141,11 +145,11 @@ export const updateProductController = async (req, res) => {
 };
 
 // DELETE: Delete product
-export const deleteProductController = async (req, res) => {
+export const deleteProductController = async (req: Request<{ id: string }>, res: Response) => {
   try {
     const { id } = req.params;
-    const userId = req.user.userId;
-    const userRole = req.user.role;
+    const userId = req.user!.userId;
+    const userRole = req.user!.role;
 
     await deleteProduct(id, userId, userRole);
 
@@ -163,13 +167,14 @@ export const deleteProductController = async (req, res) => {
 };
 
 // GET: Get products by owner (authenticated user's products)
-export const getMyProductsController = async (req, res) => {
+export const getMyProductsController = async (req: Request, res: Response) => {
   try {
-    const ownerId = req.user.userId;
+    const query = req.query as QueryParams;
+    const ownerId = req.user!.userId;
     const filters = {
-      page: req.query.page || 1,
-      limit: req.query.limit || 10,
-      status: req.query.status,
+      page: query.page || 1,
+      limit: query.limit || 10,
+      status: query.status,
     };
 
     const result = await getProductsByOwner(ownerId, filters);
@@ -191,7 +196,7 @@ export const getMyProductsController = async (req, res) => {
 };
 
 // PUT: Update product status (Admin only)
-export const updateProductStatusController = async (req, res) => {
+export const updateProductStatusController = async (req: Request<{ id: string }>, res: Response) => {
   try {
     const { id } = req.params;
     const { status } = req.body;
