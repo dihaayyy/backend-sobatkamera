@@ -1,10 +1,13 @@
 import type { Prisma, ProductVerificationStatus } from "@prisma/client";
 import prisma from "../config/prisma.js";
+import type { AuthUser } from "../types/express.js";
 
 export interface ProductFilters {
   page?: number | string;
   limit?: number | string;
   search?: string;
+  kategori?: string;
+  kota?: string;
   min_price_sewa?: string;
   max_price_sewa?: string;
   min_price_jual?: string;
@@ -16,6 +19,9 @@ export interface ProductFilters {
 export interface CreateProductData {
   nama_kamera: string;
   deskripsi?: string;
+  kategori?: string;
+  gambar?: string;
+  kota?: string;
   stok_sewa: number;
   stok_jual: number;
   harga_sewa_per_hari: number | null;
@@ -24,11 +30,17 @@ export interface CreateProductData {
 }
 
 // Get all products with filtering
-export const getAllProducts = async (filters: ProductFilters = {}) => {
+// Non-admin viewers only see published products
+export const getAllProducts = async (
+  filters: ProductFilters = {},
+  viewer?: AuthUser
+) => {
   const {
     page = 1,
     limit = 10,
     search,
+    kategori,
+    kota,
     min_price_sewa,
     max_price_sewa,
     min_price_jual,
@@ -48,6 +60,16 @@ export const getAllProducts = async (filters: ProductFilters = {}) => {
     ];
   }
 
+  // Filter by category
+  if (kategori) {
+    where.kategori = { equals: kategori, mode: "insensitive" };
+  }
+
+  // Filter by city
+  if (kota) {
+    where.kota = { equals: kota, mode: "insensitive" };
+  }
+
   // Filter by rental price range
   if (min_price_sewa || max_price_sewa) {
     const hargaSewa: Prisma.DecimalNullableFilter = {};
@@ -64,8 +86,10 @@ export const getAllProducts = async (filters: ProductFilters = {}) => {
     where.harga_jual = hargaJual;
   }
 
-  // Filter by status
-  if (status) {
+  // Filter by status (only admin can see non-published products)
+  if (viewer?.role !== "ADMIN") {
+    where.status = "published";
+  } else if (status) {
     where.status = status as ProductVerificationStatus;
   }
 
@@ -120,7 +144,8 @@ export const getAllProducts = async (filters: ProductFilters = {}) => {
 };
 
 // Get product by ID
-export const getProductById = async (id: string) => {
+// Non-published products are only visible to their owner or an admin
+export const getProductById = async (id: string, viewer?: AuthUser) => {
   const product = await prisma.product.findUnique({
     where: { product_id: id },
     include: {
@@ -161,7 +186,10 @@ export const getProductById = async (id: string) => {
     },
   });
 
-  if (!product) {
+  const canViewUnpublished =
+    viewer?.role === "ADMIN" || viewer?.userId === product?.owner_id;
+
+  if (!product || (product.status !== "published" && !canViewUnpublished)) {
     throw new Error("Product not found");
   }
 
@@ -183,6 +211,9 @@ export const createProduct = async (productData: CreateProductData) => {
     data: {
       nama_kamera: productData.nama_kamera,
       deskripsi: productData.deskripsi,
+      kategori: productData.kategori,
+      gambar: productData.gambar,
+      kota: productData.kota,
       stok_sewa: productData.stok_sewa,
       stok_jual: productData.stok_jual,
       harga_sewa_per_hari: productData.harga_sewa_per_hari,

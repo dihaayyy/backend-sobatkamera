@@ -20,6 +20,8 @@ export const getAllProductsController = async (req: Request, res: Response) => {
       page: query.page || 1,
       limit: query.limit || 10,
       search: query.search,
+      kategori: query.kategori,
+      kota: query.kota,
       min_price_sewa: query.min_price_sewa,
       max_price_sewa: query.max_price_sewa,
       min_price_jual: query.min_price_jual,
@@ -28,7 +30,7 @@ export const getAllProductsController = async (req: Request, res: Response) => {
       owner_id: query.owner_id,
     };
 
-    const result = await getAllProducts(filters);
+    const result = await getAllProducts(filters, req.user);
 
     return response.success(res, result, "Products retrieved successfully");
   } catch (error) {
@@ -41,7 +43,7 @@ export const getAllProductsController = async (req: Request, res: Response) => {
 export const getProductByIdController = async (req: Request<{ id: string }>, res: Response) => {
   try {
     const { id } = req.params;
-    const product = await getProductById(id);
+    const product = await getProductById(id, req.user);
 
     return response.success(res, product, "Product retrieved successfully");
   } catch (error) {
@@ -59,6 +61,9 @@ export const createProductController = async (req: Request, res: Response) => {
     const {
       nama_kamera,
       deskripsi,
+      kategori,
+      gambar,
+      kota,
       stok_sewa,
       stok_jual,
       harga_sewa_per_hari,
@@ -71,6 +76,9 @@ export const createProductController = async (req: Request, res: Response) => {
     const productData = {
       nama_kamera,
       deskripsi,
+      kategori,
+      gambar,
+      kota,
       stok_sewa: parseInt(stok_sewa),
       stok_jual: parseInt(stok_jual),
       harga_sewa_per_hari: harga_sewa_per_hari
@@ -109,6 +117,9 @@ export const updateProductController = async (req: Request<{ id: string }>, res:
     const allowedFields = [
       "nama_kamera",
       "deskripsi",
+      "kategori",
+      "gambar",
+      "kota",
       "stok_sewa",
       "stok_jual",
       "harga_sewa_per_hari",

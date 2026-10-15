@@ -7,6 +7,9 @@ export const createProductSchema = z.object({
     .string()
     .min(10, "Description must be at least 10 characters")
     .optional(),
+  kategori: z.string().min(1, "Category cannot be empty").optional(),
+  gambar: z.url("Image must be a valid URL").optional(),
+  kota: z.string().min(1, "City cannot be empty").optional(),
   stok_sewa: z
     .number()
     .int()
@@ -32,6 +35,9 @@ export const updateProductSchema = z.object({
     .string()
     .min(10, "Description must be at least 10 characters")
     .optional(),
+  kategori: z.string().min(1, "Category cannot be empty").optional(),
+  gambar: z.url("Image must be a valid URL").optional(),
+  kota: z.string().min(1, "City cannot be empty").optional(),
   stok_sewa: z
     .number()
     .int()
@@ -58,6 +64,8 @@ export const productQuerySchema = z.object({
   page: z.string().transform(Number).default(1),
   limit: z.string().transform(Number).default(10),
   search: z.string().optional(),
+  kategori: z.string().optional(),
+  kota: z.string().optional(),
   min_price_sewa: z.string().transform(Number).optional(),
   max_price_sewa: z.string().transform(Number).optional(),
   min_price_jual: z.string().transform(Number).optional(),

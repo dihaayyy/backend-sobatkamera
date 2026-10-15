@@ -37,6 +37,9 @@ model Product {
   product_id            String                      @id @default(cuid())
   nama_kamera           String
   deskripsi             String?
+  kategori              String?
+  gambar                String?     // URL gambar produk
+  kota                  String?
   stok_sewa             Int
   stok_jual             Int
   harga_sewa_per_hari   Decimal?
