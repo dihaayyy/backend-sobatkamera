@@ -9,7 +9,6 @@ import {
 } from "../services/chat.service.js";
 import { response } from "../utils/response.js";
 import { sendServiceError } from "../utils/serviceError.js";
-import { CHAT_ERROR_STATUS } from "../errors/chat.errors.js";
 
 // GET: Get user's conversations
 export const getConversationsController = async (req: Request, res: Response) => {
@@ -18,7 +17,7 @@ export const getConversationsController = async (req: Request, res: Response) =>
 
     return response.success(res, result, "Conversations retrieved successfully");
   } catch (error) {
-    return sendServiceError(res, error, "Failed to get conversations", CHAT_ERROR_STATUS);
+    return sendServiceError(res, error, "Failed to get conversations");
   }
 };
 
@@ -35,7 +34,7 @@ export const startConversationController = async (req: Request, res: Response) =
 
     return response.success(res, conversation, "Conversation started successfully", 201);
   } catch (error) {
-    return sendServiceError(res, error, "Failed to start conversation", CHAT_ERROR_STATUS);
+    return sendServiceError(res, error, "Failed to start conversation");
   }
 };
 
@@ -52,7 +51,7 @@ export const getMessagesController = async (req: Request<{ id: string }>, res: R
 
     return response.success(res, result, "Messages retrieved successfully");
   } catch (error) {
-    return sendServiceError(res, error, "Failed to get messages", CHAT_ERROR_STATUS);
+    return sendServiceError(res, error, "Failed to get messages");
   }
 };
 
@@ -63,7 +62,7 @@ export const sendMessageController = async (req: Request<{ id: string }>, res: R
 
     return response.success(res, message, "Message sent successfully", 201);
   } catch (error) {
-    return sendServiceError(res, error, "Failed to send message", CHAT_ERROR_STATUS);
+    return sendServiceError(res, error, "Failed to send message");
   }
 };
 
@@ -74,6 +73,6 @@ export const markConversationAsReadController = async (req: Request<{ id: string
 
     return response.success(res, result, "Conversation marked as read");
   } catch (error) {
-    return sendServiceError(res, error, "Failed to mark conversation as read", CHAT_ERROR_STATUS);
+    return sendServiceError(res, error, "Failed to mark conversation as read");
   }
 };

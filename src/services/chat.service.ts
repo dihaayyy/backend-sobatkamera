@@ -1,4 +1,5 @@
 import prisma from "../config/prisma.js";
+import { BadRequestError, ForbiddenError, NotFoundError } from "../errors/AppError.js";
 import type { StartConversationInput } from "../models/chat.model.js";
 
 const userSelect = {
@@ -20,11 +21,11 @@ const getConversationForUser = async (conversationId: string, userId: string) =>
   });
 
   if (!conversation) {
-    throw new Error("Conversation not found");
+    throw new NotFoundError("Conversation not found");
   }
 
   if (conversation.buyer_id !== userId && conversation.seller_id !== userId) {
-    throw new Error("Unauthorized to access this conversation");
+    throw new ForbiddenError("Unauthorized to access this conversation");
   }
 
   return conversation;
@@ -82,18 +83,18 @@ export const startConversation = async (
     });
 
     if (!product) {
-      throw new Error("Product not found");
+      throw new NotFoundError("Product not found");
     }
 
     recipientId = product.owner_id;
   }
 
   if (!recipientId) {
-    throw new Error("Recipient not found");
+    throw new NotFoundError("Recipient not found");
   }
 
   if (recipientId === userId) {
-    throw new Error("You cannot start a conversation with yourself");
+    throw new BadRequestError("You cannot start a conversation with yourself");
   }
 
   const recipient = await prisma.user.findUnique({
@@ -101,7 +102,7 @@ export const startConversation = async (
   });
 
   if (!recipient) {
-    throw new Error("Recipient not found");
+    throw new NotFoundError("Recipient not found");
   }
 
   return prisma.$transaction(async (tx) => {

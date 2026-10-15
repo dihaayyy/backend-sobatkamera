@@ -1,5 +1,6 @@
 import type { Prisma } from "@prisma/client";
 import prisma from "../config/prisma.js";
+import { BadRequestError, ForbiddenError, NotFoundError } from "../errors/AppError.js";
 import type {
   CreateReviewInput,
   UpdateReviewInput,
@@ -217,7 +218,7 @@ export const getReviewById = async (id: string) => {
   });
 
   if (!review) {
-    throw new Error("Review not found");
+    throw new NotFoundError("Review not found");
   }
 
   return review;
@@ -235,12 +236,12 @@ export const createReview = async (
   });
 
   if (!product) {
-    throw new Error("Product not found");
+    throw new NotFoundError("Product not found");
   }
 
   // Check if user is trying to review their own product
   if (product.owner_id === userId) {
-    throw new Error("You cannot review your own product");
+    throw new BadRequestError("You cannot review your own product");
   }
 
   // Check if user has already reviewed this product
@@ -254,7 +255,7 @@ export const createReview = async (
   });
 
   if (existingReview) {
-    throw new Error("You have already reviewed this product");
+    throw new BadRequestError("You have already reviewed this product");
   }
 
   // Check if user has purchased or rented this product (optional business rule)
@@ -268,7 +269,7 @@ export const createReview = async (
   `;
 
   if (!hasTransaction || hasTransaction.length === 0) {
-    throw new Error(
+    throw new BadRequestError(
       "You can only review products you have purchased or rented"
     );
   }
@@ -321,12 +322,12 @@ export const updateReview = async (
   });
 
   if (!review) {
-    throw new Error("Review not found");
+    throw new NotFoundError("Review not found");
   }
 
   // Check authorization (only review owner or admin can update)
   if (review.user_id !== userId && userRole !== "ADMIN") {
-    throw new Error("Unauthorized to update this review");
+    throw new ForbiddenError("Unauthorized to update this review");
   }
 
   const updatedReview = await prisma.review.update({
@@ -372,12 +373,12 @@ export const deleteReview = async (
   });
 
   if (!review) {
-    throw new Error("Review not found");
+    throw new NotFoundError("Review not found");
   }
 
   // Check authorization (only review owner or admin can delete)
   if (review.user_id !== userId && userRole !== "ADMIN") {
-    throw new Error("Unauthorized to delete this review");
+    throw new ForbiddenError("Unauthorized to delete this review");
   }
 
   await prisma.review.delete({

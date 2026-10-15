@@ -9,7 +9,6 @@ import {
 } from "../services/notification.service.js";
 import { response } from "../utils/response.js";
 import { sendServiceError } from "../utils/serviceError.js";
-import { NOTIFICATION_ERROR_STATUS } from "../errors/notification.errors.js";
 
 // GET: Get user's notifications
 export const getUserNotificationsController = async (req: Request, res: Response) => {
@@ -27,7 +26,7 @@ export const getUserNotificationsController = async (req: Request, res: Response
 
     return response.success(res, result, "Notifications retrieved successfully");
   } catch (error) {
-    return sendServiceError(res, error, "Failed to get notifications", NOTIFICATION_ERROR_STATUS);
+    return sendServiceError(res, error, "Failed to get notifications");
   }
 };
 
@@ -38,7 +37,7 @@ export const getUnreadCountController = async (req: Request, res: Response) => {
 
     return response.success(res, result, "Unread count retrieved successfully");
   } catch (error) {
-    return sendServiceError(res, error, "Failed to get unread count", NOTIFICATION_ERROR_STATUS);
+    return sendServiceError(res, error, "Failed to get unread count");
   }
 };
 
@@ -49,7 +48,7 @@ export const markAsReadController = async (req: Request<{ id: string }>, res: Re
 
     return response.success(res, notification, "Notification marked as read");
   } catch (error) {
-    return sendServiceError(res, error, "Failed to mark notification as read", NOTIFICATION_ERROR_STATUS);
+    return sendServiceError(res, error, "Failed to mark notification as read");
   }
 };
 
@@ -60,7 +59,7 @@ export const markAllAsReadController = async (req: Request, res: Response) => {
 
     return response.success(res, result, "All notifications marked as read");
   } catch (error) {
-    return sendServiceError(res, error, "Failed to mark notifications as read", NOTIFICATION_ERROR_STATUS);
+    return sendServiceError(res, error, "Failed to mark notifications as read");
   }
 };
 
@@ -71,6 +70,6 @@ export const deleteNotificationController = async (req: Request<{ id: string }>,
 
     return response.success(res, null, "Notification deleted successfully");
   } catch (error) {
-    return sendServiceError(res, error, "Failed to delete notification", NOTIFICATION_ERROR_STATUS);
+    return sendServiceError(res, error, "Failed to delete notification");
   }
 };

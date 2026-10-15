@@ -5,6 +5,7 @@ import type {
   TransactionType,
 } from "@prisma/client";
 import prisma from "../config/prisma.js";
+import { NotFoundError } from "../errors/AppError.js";
 
 export interface NotificationFilters {
   page?: number | string;
@@ -119,7 +120,7 @@ export const markNotificationAsRead = async (id: string, userId: string) => {
   });
 
   if (!notification || notification.user_id !== userId) {
-    throw new Error("Notification not found");
+    throw new NotFoundError("Notification not found");
   }
 
   return prisma.notification.update({
@@ -145,6 +146,6 @@ export const deleteNotification = async (id: string, userId: string) => {
   });
 
   if (result.count === 0) {
-    throw new Error("Notification not found");
+    throw new NotFoundError("Notification not found");
   }
 };

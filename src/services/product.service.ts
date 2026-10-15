@@ -1,5 +1,6 @@
 import type { Prisma, ProductVerificationStatus } from "@prisma/client";
 import prisma from "../config/prisma.js";
+import { ForbiddenError, NotFoundError } from "../errors/AppError.js";
 import type { AuthUser } from "../types/express.js";
 
 export interface ProductFilters {
@@ -188,7 +189,7 @@ export const getProductById = async (id: string, viewer?: AuthUser) => {
     viewer?.role === "ADMIN" || viewer?.userId === product?.owner_id;
 
   if (!product || (product.status !== "published" && !canViewUnpublished)) {
-    throw new Error("Product not found");
+    throw new NotFoundError("Product not found");
   }
 
   return product;
@@ -202,7 +203,7 @@ export const createProduct = async (productData: CreateProductData) => {
   });
 
   if (!owner) {
-    throw new Error("Owner not found");
+    throw new NotFoundError("Owner not found");
   }
 
   const product = await prisma.product.create({
@@ -248,12 +249,12 @@ export const updateProduct = async (
   });
 
   if (!product) {
-    throw new Error("Product not found");
+    throw new NotFoundError("Product not found");
   }
 
   // Check authorization (owner or admin can update)
   if (product.owner_id !== userId && userRole !== "ADMIN") {
-    throw new Error("Unauthorized to update this product");
+    throw new ForbiddenError("Unauthorized to update this product");
   }
 
   const updatedProduct = await prisma.product.update({
@@ -287,12 +288,12 @@ export const deleteProduct = async (
   });
 
   if (!product) {
-    throw new Error("Product not found");
+    throw new NotFoundError("Product not found");
   }
 
   // Check authorization (owner or admin can delete)
   if (product.owner_id !== userId && userRole !== "ADMIN") {
-    throw new Error("Unauthorized to delete this product");
+    throw new ForbiddenError("Unauthorized to delete this product");
   }
 
   await prisma.product.delete({
@@ -353,7 +354,7 @@ export const updateProductStatus = async (
   });
 
   if (!product) {
-    throw new Error("Product not found");
+    throw new NotFoundError("Product not found");
   }
 
   const updatedProduct = await prisma.product.update({

@@ -13,6 +13,7 @@ import {
   markSaleAsPaid
 } from "../services/sale.service.js";
 import { response } from "../utils/response.js";
+import { sendServiceError } from "../utils/serviceError.js";
 import type { UpdateSaleInput } from "../models/sale.model.js";
 
 // GET: Get all sale transactions with filtering and pagination (Admin only)
@@ -33,8 +34,7 @@ export const getAllSalesController = async (req: Request, res: Response) => {
     
     return response.success(res, result, "Sale transactions retrieved successfully");
   } catch (error) {
-    console.error("Error getting sale transactions:", error);
-    return response.error(res, "Failed to get sale transactions", 500, error.message);
+    return sendServiceError(res, error, "Failed to get sale transactions");
   }
 };
 
@@ -58,11 +58,7 @@ export const getSaleByIdController = async (req: Request<{ id: string }>, res: R
     
     return response.success(res, sale, "Sale transaction retrieved successfully");
   } catch (error) {
-    if (error.message === "Sale transaction not found") {
-      return response.error(res, error.message, 404);
-    }
-    console.error("Error getting sale transaction:", error);
-    return response.error(res, "Failed to get sale transaction", 500, error.message);
+    return sendServiceError(res, error, "Failed to get sale transaction");
   }
 };
 
@@ -87,16 +83,7 @@ export const createSaleController = async (req: Request, res: Response) => {
     
     return response.success(res, sale, "Purchase order created successfully", 201);
   } catch (error) {
-    if (error.message === "Product not found") {
-      return response.error(res, error.message, 404);
-    }
-    if (error.message === "Product is not available for sale" ||
-        error.message === "Product is out of stock for sale" ||
-        error.message === "You cannot buy your own product") {
-      return response.error(res, error.message, 400);
-    }
-    console.error("Error creating sale transaction:", error);
-    return response.error(res, "Failed to create purchase order", 500, error.message);
+    return sendServiceError(res, error, "Failed to create purchase order");
   }
 };
 
@@ -121,15 +108,7 @@ export const updateSaleController = async (req: Request<{ id: string }>, res: Re
     
     return response.success(res, sale, "Sale transaction updated successfully");
   } catch (error) {
-    if (error.message === "Sale transaction not found") {
-      return response.error(res, error.message, 404);
-    }
-    if (error.message === "Unauthorized to update this sale" ||
-        error.message === "Cannot update completed or cancelled sale") {
-      return response.error(res, error.message, 403);
-    }
-    console.error("Error updating sale transaction:", error);
-    return response.error(res, "Failed to update sale transaction", 500, error.message);
+    return sendServiceError(res, error, "Failed to update sale transaction");
   }
 };
 
@@ -144,15 +123,7 @@ export const cancelSaleController = async (req: Request<{ id: string }>, res: Re
     
     return response.success(res, sale, "Purchase order cancelled successfully");
   } catch (error) {
-    if (error.message === "Sale transaction not found") {
-      return response.error(res, error.message, 404);
-    }
-    if (error.message === "Unauthorized to cancel this sale" ||
-        error.message === "Sale is already completed or cancelled") {
-      return response.error(res, error.message, 403);
-    }
-    console.error("Error cancelling sale transaction:", error);
-    return response.error(res, "Failed to cancel purchase order", 500, error.message);
+    return sendServiceError(res, error, "Failed to cancel purchase order");
   }
 };
 
@@ -172,8 +143,7 @@ export const getUserSalesController = async (req: Request, res: Response) => {
     
     return response.success(res, result, "User purchase history retrieved successfully");
   } catch (error) {
-    console.error("Error getting user purchase history:", error);
-    return response.error(res, "Failed to get user purchase history", 500, error.message);
+    return sendServiceError(res, error, "Failed to get user purchase history");
   }
 };
 
@@ -193,8 +163,7 @@ export const getOwnerSalesController = async (req: Request, res: Response) => {
     
     return response.success(res, result, "Owner sale transactions retrieved successfully");
   } catch (error) {
-    console.error("Error getting owner sale transactions:", error);
-    return response.error(res, "Failed to get owner sale transactions", 500, error.message);
+    return sendServiceError(res, error, "Failed to get owner sale transactions");
   }
 };
 
@@ -219,11 +188,7 @@ export const updateSaleStatusController = async (req: Request<{ id: string }>, r
     
     return response.success(res, updatedSale, "Sale status updated successfully");
   } catch (error) {
-    if (error.message === "Sale transaction not found") {
-      return response.error(res, error.message, 404);
-    }
-    console.error("Error updating sale status:", error);
-    return response.error(res, "Failed to update sale status", 500, error.message);
+    return sendServiceError(res, error, "Failed to update sale status");
   }
 };
 
@@ -248,14 +213,7 @@ export const updateSaleFulfillmentStatusController = async (req: Request<{ id: s
 
     return response.success(res, updatedSale, "Fulfillment status updated successfully");
   } catch (error) {
-    if (error.message === "Sale transaction not found") {
-      return response.error(res, error.message, 404);
-    }
-    if (error.message === "Sale must be confirmed before updating fulfillment status") {
-      return response.error(res, error.message, 400);
-    }
-    console.error("Error updating fulfillment status:", error);
-    return response.error(res, "Failed to update fulfillment status", 500, error.message);
+    return sendServiceError(res, error, "Failed to update fulfillment status");
   }
 };
 
@@ -279,16 +237,6 @@ export const markSaleAsPaidController = async (req: Request<{ id: string }>, res
 
     return response.success(res, updatedSale, "Payment confirmed successfully");
   } catch (error) {
-    if (error.message === "Sale transaction not found") {
-      return response.error(res, error.message, 404);
-    }
-    if (
-      error.message === "Cannot pay a cancelled sale" ||
-      error.message === "Sale is already paid"
-    ) {
-      return response.error(res, error.message, 400);
-    }
-    console.error("Error confirming sale payment:", error);
-    return response.error(res, "Failed to confirm payment", 500, error.message);
+    return sendServiceError(res, error, "Failed to confirm payment");
   }
 };

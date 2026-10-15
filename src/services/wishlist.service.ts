@@ -1,4 +1,5 @@
 import prisma from "../config/prisma.js";
+import { NotFoundError } from "../errors/AppError.js";
 
 const wishlistInclude = {
   product: {
@@ -62,7 +63,7 @@ export const addToWishlist = async (productId: string, userId: string) => {
   });
 
   if (!product) {
-    throw new Error("Product not found");
+    throw new NotFoundError("Product not found");
   }
 
   return prisma.wishlistItem.upsert({
@@ -80,7 +81,7 @@ export const removeFromWishlist = async (productId: string, userId: string) => {
   });
 
   if (result.count === 0) {
-    throw new Error("Product is not in wishlist");
+    throw new NotFoundError("Product is not in wishlist");
   }
 };
 

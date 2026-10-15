@@ -1,17 +1,16 @@
 import type { Response } from "express";
+import { AppError } from "../errors/AppError.js";
 import { response } from "./response.js";
 
-// Kirim error dari service: pesan yang dikenal dipetakan ke status HTTP-nya,
-// selebihnya dianggap 500 dengan pesan fallback
+// Kirim error dari service: AppError memakai status & pesannya sendiri,
+// error lain dianggap 500 dengan pesan fallback
 export const sendServiceError = (
   res: Response,
   error: any,
-  fallbackMessage: string,
-  statusByMessage: Record<string, number>
+  fallbackMessage: string
 ) => {
-  const statusCode = statusByMessage[error.message];
-  if (statusCode) {
-    return response.error(res, error.message, statusCode);
+  if (error instanceof AppError) {
+    return response.error(res, error.message, error.statusCode);
   }
   console.error(`${fallbackMessage}:`, error);
   return response.error(res, fallbackMessage, 500, error.message);

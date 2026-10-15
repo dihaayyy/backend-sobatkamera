@@ -14,6 +14,7 @@ import {
   markRentalAsPaid,
 } from "../services/rental.service.js";
 import { response } from "../utils/response.js";
+import { sendServiceError } from "../utils/serviceError.js";
 import type { UpdateRentalInput } from "../models/rental.model.js";
 
 // GET: Get all rental transactions with filtering and pagination (Admin only)
@@ -41,13 +42,7 @@ export const getAllRentalsController = async (req: Request, res: Response) => {
       "Rental transactions retrieved successfully"
     );
   } catch (error) {
-    console.error("Error getting rental transactions:", error);
-    return response.error(
-      res,
-      "Failed to get rental transactions",
-      500,
-      error.message
-    );
+    return sendServiceError(res, error, "Failed to get rental transactions");
   }
 };
 
@@ -75,16 +70,7 @@ export const getRentalByIdController = async (req: Request<{ id: string }>, res:
       "Rental transaction retrieved successfully"
     );
   } catch (error) {
-    if (error.message === "Rental transaction not found") {
-      return response.error(res, error.message, 404);
-    }
-    console.error("Error getting rental transaction:", error);
-    return response.error(
-      res,
-      "Failed to get rental transaction",
-      500,
-      error.message
-    );
+    return sendServiceError(res, error, "Failed to get rental transaction");
   }
 };
 
@@ -118,24 +104,7 @@ export const createRentalController = async (req: Request, res: Response) => {
       201
     );
   } catch (error) {
-    if (error.message === "Product not found") {
-      return response.error(res, error.message, 404);
-    }
-    if (
-      error.message === "Product is not available for rental" ||
-      error.message === "Product is out of stock for rental" ||
-      error.message === "You cannot rent your own product" ||
-      error.message === "Product is already booked for the selected dates"
-    ) {
-      return response.error(res, error.message, 400);
-    }
-    console.error("Error creating rental transaction:", error);
-    return response.error(
-      res,
-      "Failed to create rental transaction",
-      500,
-      error.message
-    );
+    return sendServiceError(res, error, "Failed to create rental transaction");
   }
 };
 
@@ -175,22 +144,7 @@ export const updateRentalController = async (req: Request<{ id: string }>, res: 
       "Rental transaction updated successfully"
     );
   } catch (error) {
-    if (error.message === "Rental transaction not found") {
-      return response.error(res, error.message, 404);
-    }
-    if (
-      error.message === "Unauthorized to update this rental" ||
-      error.message === "Cannot update completed or cancelled rental"
-    ) {
-      return response.error(res, error.message, 403);
-    }
-    console.error("Error updating rental transaction:", error);
-    return response.error(
-      res,
-      "Failed to update rental transaction",
-      500,
-      error.message
-    );
+    return sendServiceError(res, error, "Failed to update rental transaction");
   }
 };
 
@@ -209,22 +163,7 @@ export const cancelRentalController = async (req: Request<{ id: string }>, res: 
       "Rental transaction cancelled successfully"
     );
   } catch (error) {
-    if (error.message === "Rental transaction not found") {
-      return response.error(res, error.message, 404);
-    }
-    if (
-      error.message === "Unauthorized to cancel this rental" ||
-      error.message === "Rental is already completed or cancelled"
-    ) {
-      return response.error(res, error.message, 403);
-    }
-    console.error("Error cancelling rental transaction:", error);
-    return response.error(
-      res,
-      "Failed to cancel rental transaction",
-      500,
-      error.message
-    );
+    return sendServiceError(res, error, "Failed to cancel rental transaction");
   }
 };
 
@@ -249,13 +188,7 @@ export const getUserRentalsController = async (req: Request, res: Response) => {
       "User rental history retrieved successfully"
     );
   } catch (error) {
-    console.error("Error getting user rental history:", error);
-    return response.error(
-      res,
-      "Failed to get user rental history",
-      500,
-      error.message
-    );
+    return sendServiceError(res, error, "Failed to get user rental history");
   }
 };
 
@@ -280,13 +213,7 @@ export const getOwnerRentalsController = async (req: Request, res: Response) => 
       "Owner rental transactions retrieved successfully"
     );
   } catch (error) {
-    console.error("Error getting owner rental transactions:", error);
-    return response.error(
-      res,
-      "Failed to get owner rental transactions",
-      500,
-      error.message
-    );
+    return sendServiceError(res, error, "Failed to get owner rental transactions");
   }
 };
 
@@ -315,16 +242,7 @@ export const updateRentalStatusController = async (req: Request<{ id: string }>,
       "Rental status updated successfully"
     );
   } catch (error) {
-    if (error.message === "Rental transaction not found") {
-      return response.error(res, error.message, 404);
-    }
-    console.error("Error updating rental status:", error);
-    return response.error(
-      res,
-      "Failed to update rental status",
-      500,
-      error.message
-    );
+    return sendServiceError(res, error, "Failed to update rental status");
   }
 };
 
@@ -353,19 +271,7 @@ export const updateRentalFulfillmentStatusController = async (req: Request<{ id:
       "Fulfillment status updated successfully"
     );
   } catch (error) {
-    if (error.message === "Rental transaction not found") {
-      return response.error(res, error.message, 404);
-    }
-    if (error.message === "Rental must be confirmed before updating fulfillment status") {
-      return response.error(res, error.message, 400);
-    }
-    console.error("Error updating fulfillment status:", error);
-    return response.error(
-      res,
-      "Failed to update fulfillment status",
-      500,
-      error.message
-    );
+    return sendServiceError(res, error, "Failed to update fulfillment status");
   }
 };
 
@@ -389,22 +295,7 @@ export const markRentalAsPaidController = async (req: Request<{ id: string }>, r
 
     return response.success(res, updatedRental, "Payment confirmed successfully");
   } catch (error) {
-    if (error.message === "Rental transaction not found") {
-      return response.error(res, error.message, 404);
-    }
-    if (
-      error.message === "Cannot pay a cancelled rental" ||
-      error.message === "Rental is already paid"
-    ) {
-      return response.error(res, error.message, 400);
-    }
-    console.error("Error confirming rental payment:", error);
-    return response.error(
-      res,
-      "Failed to confirm payment",
-      500,
-      error.message
-    );
+    return sendServiceError(res, error, "Failed to confirm payment");
   }
 };
 
@@ -433,15 +324,6 @@ export const updateDepositStatusController = async (req: Request<{ id: string }>
       "Deposit status updated successfully"
     );
   } catch (error) {
-    if (error.message === "Rental transaction not found") {
-      return response.error(res, error.message, 404);
-    }
-    console.error("Error updating deposit status:", error);
-    return response.error(
-      res,
-      "Failed to update deposit status",
-      500,
-      error.message
-    );
+    return sendServiceError(res, error, "Failed to update deposit status");
   }
 };

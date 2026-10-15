@@ -10,7 +10,6 @@ import {
 } from "../services/complaint.service.js";
 import { response } from "../utils/response.js";
 import { sendServiceError } from "../utils/serviceError.js";
-import { COMPLAINT_ERROR_STATUS } from "../errors/complaint.errors.js";
 
 const getFilters = (req: Request) => {
   const query = req.query as QueryParams;
@@ -38,7 +37,7 @@ export const createComplaintController = async (req: Request, res: Response) => 
 
     return response.success(res, complaint, "Complaint created successfully", 201);
   } catch (error) {
-    return sendServiceError(res, error, "Failed to create complaint", COMPLAINT_ERROR_STATUS);
+    return sendServiceError(res, error, "Failed to create complaint");
   }
 };
 
@@ -49,7 +48,7 @@ export const getUserComplaintsController = async (req: Request, res: Response) =
 
     return response.success(res, result, "User complaints retrieved successfully");
   } catch (error) {
-    return sendServiceError(res, error, "Failed to get user complaints", COMPLAINT_ERROR_STATUS);
+    return sendServiceError(res, error, "Failed to get user complaints");
   }
 };
 
@@ -60,7 +59,7 @@ export const getOwnerComplaintsController = async (req: Request, res: Response) 
 
     return response.success(res, result, "Owner complaints retrieved successfully");
   } catch (error) {
-    return sendServiceError(res, error, "Failed to get owner complaints", COMPLAINT_ERROR_STATUS);
+    return sendServiceError(res, error, "Failed to get owner complaints");
   }
 };
 
@@ -71,7 +70,7 @@ export const getAllComplaintsController = async (req: Request, res: Response) =>
 
     return response.success(res, result, "Complaints retrieved successfully");
   } catch (error) {
-    return sendServiceError(res, error, "Failed to get complaints", COMPLAINT_ERROR_STATUS);
+    return sendServiceError(res, error, "Failed to get complaints");
   }
 };
 
@@ -82,7 +81,7 @@ export const getComplaintByIdController = async (req: Request<{ id: string }>, r
 
     return response.success(res, complaint, "Complaint retrieved successfully");
   } catch (error) {
-    return sendServiceError(res, error, "Failed to get complaint", COMPLAINT_ERROR_STATUS);
+    return sendServiceError(res, error, "Failed to get complaint");
   }
 };
 
@@ -100,6 +99,6 @@ export const updateComplaintStatusController = async (req: Request<{ id: string 
 
     return response.success(res, complaint, "Complaint status updated successfully");
   } catch (error) {
-    return sendServiceError(res, error, "Failed to update complaint status", COMPLAINT_ERROR_STATUS);
+    return sendServiceError(res, error, "Failed to update complaint status");
   }
 };

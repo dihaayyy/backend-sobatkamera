@@ -10,6 +10,7 @@ import {
   updateProductStatus,
 } from "../services/product.service.js";
 import { response } from "../utils/response.js";
+import { sendServiceError } from "../utils/serviceError.js";
 import type { Prisma } from "@prisma/client";
 
 // GET: Get all products with filtering and pagination
@@ -34,8 +35,7 @@ export const getAllProductsController = async (req: Request, res: Response) => {
 
     return response.success(res, result, "Products retrieved successfully");
   } catch (error) {
-    console.error("Error getting products:", error);
-    return response.error(res, "Failed to get products", 500, error.message);
+    return sendServiceError(res, error, "Failed to get products");
   }
 };
 
@@ -47,11 +47,7 @@ export const getProductByIdController = async (req: Request<{ id: string }>, res
 
     return response.success(res, product, "Product retrieved successfully");
   } catch (error) {
-    if (error.message === "Product not found") {
-      return response.error(res, error.message, 404);
-    }
-    console.error("Error getting product:", error);
-    return response.error(res, "Failed to get product", 500, error.message);
+    return sendServiceError(res, error, "Failed to get product");
   }
 };
 
@@ -97,11 +93,7 @@ export const createProductController = async (req: Request, res: Response) => {
       201
     );
   } catch (error) {
-    if (error.message === "Owner not found") {
-      return response.error(res, error.message, 404);
-    }
-    console.error("Error creating product:", error);
-    return response.error(res, "Failed to create product", 500, error.message);
+    return sendServiceError(res, error, "Failed to create product");
   }
 };
 
@@ -144,14 +136,7 @@ export const updateProductController = async (req: Request<{ id: string }>, res:
 
     return response.success(res, product, "Product updated successfully");
   } catch (error) {
-    if (error.message === "Product not found") {
-      return response.error(res, error.message, 404);
-    }
-    if (error.message === "Unauthorized to update this product") {
-      return response.error(res, error.message, 403);
-    }
-    console.error("Error updating product:", error);
-    return response.error(res, "Failed to update product", 500, error.message);
+    return sendServiceError(res, error, "Failed to update product");
   }
 };
 
@@ -166,14 +151,7 @@ export const deleteProductController = async (req: Request<{ id: string }>, res:
 
     return response.success(res, null, "Product deleted successfully");
   } catch (error) {
-    if (error.message === "Product not found") {
-      return response.error(res, error.message, 404);
-    }
-    if (error.message === "Unauthorized to delete this product") {
-      return response.error(res, error.message, 403);
-    }
-    console.error("Error deleting product:", error);
-    return response.error(res, "Failed to delete product", 500, error.message);
+    return sendServiceError(res, error, "Failed to delete product");
   }
 };
 
@@ -196,13 +174,7 @@ export const getMyProductsController = async (req: Request, res: Response) => {
       "User products retrieved successfully"
     );
   } catch (error) {
-    console.error("Error getting user products:", error);
-    return response.error(
-      res,
-      "Failed to get user products",
-      500,
-      error.message
-    );
+    return sendServiceError(res, error, "Failed to get user products");
   }
 };
 
@@ -228,15 +200,6 @@ export const updateProductStatusController = async (req: Request<{ id: string }>
       "Product status updated successfully"
     );
   } catch (error) {
-    if (error.message === "Product not found") {
-      return response.error(res, error.message, 404);
-    }
-    console.error("Error updating product status:", error);
-    return response.error(
-      res,
-      "Failed to update product status",
-      500,
-      error.message
-    );
+    return sendServiceError(res, error, "Failed to update product status");
   }
 };

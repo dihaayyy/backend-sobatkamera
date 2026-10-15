@@ -4,6 +4,7 @@ import type {
   TransactionStatus,
 } from "@prisma/client";
 import prisma from "../config/prisma.js";
+import { BadRequestError, ForbiddenError, NotFoundError } from "../errors/AppError.js";
 import type {
   CreateSaleInput,
   UpdateSaleInput,
@@ -141,7 +142,7 @@ export const getSaleById = async (id: string) => {
   });
 
   if (!sale) {
-    throw new Error("Sale transaction not found");
+    throw new NotFoundError("Sale transaction not found");
   }
 
   return sale;
@@ -156,24 +157,24 @@ export const createSale = async (saleData: CreateSaleInput, userId: string) => {
   });
 
   if (!product) {
-    throw new Error("Product not found");
+    throw new NotFoundError("Product not found");
   }
 
   if (product.status !== "published") {
-    throw new Error("Product is not available for sale");
+    throw new BadRequestError("Product is not available for sale");
   }
 
   if (product.stok_jual <= 0) {
-    throw new Error("Product is out of stock for sale");
+    throw new BadRequestError("Product is out of stock for sale");
   }
 
   if (!product.harga_jual) {
-    throw new Error("Product is not available for sale");
+    throw new BadRequestError("Product is not available for sale");
   }
 
   // Check if user is trying to buy their own product
   if (product.owner_id === userId) {
-    throw new Error("You cannot buy your own product");
+    throw new BadRequestError("You cannot buy your own product");
   }
 
   const paymentDeadline = getPaymentDeadline(saleData.payment_method);
@@ -260,7 +261,7 @@ export const updateSale = async (
   });
 
   if (!sale) {
-    throw new Error("Sale transaction not found");
+    throw new NotFoundError("Sale transaction not found");
   }
 
   // Check authorization (buyer, product owner, or admin can update)
@@ -269,12 +270,12 @@ export const updateSale = async (
   const isAdmin = userRole === "ADMIN";
 
   if (!isBuyer && !isProductOwner && !isAdmin) {
-    throw new Error("Unauthorized to update this sale");
+    throw new ForbiddenError("Unauthorized to update this sale");
   }
 
   // Prevent updates if sale is completed or cancelled
   if (sale.status === "completed" || sale.status === "cancelled") {
-    throw new Error("Cannot update completed or cancelled sale");
+    throw new ForbiddenError("Cannot update completed or cancelled sale");
   }
 
   const updatedSale = await prisma.saleTransaction.update({
@@ -322,7 +323,7 @@ export const cancelSale = async (
   });
 
   if (!sale) {
-    throw new Error("Sale transaction not found");
+    throw new NotFoundError("Sale transaction not found");
   }
 
   // Check authorization
@@ -331,17 +332,17 @@ export const cancelSale = async (
   const isAdmin = userRole === "ADMIN";
 
   if (!isBuyer && !isProductOwner && !isAdmin) {
-    throw new Error("Unauthorized to cancel this sale");
+    throw new ForbiddenError("Unauthorized to cancel this sale");
   }
 
   // If sale is completed
   if (sale.status === "completed") {
-    throw new Error("Cannot cancel completed sale");
+    throw new ForbiddenError("Cannot cancel completed sale");
   }
 
   // if sale is cancelled
   if (sale.status === "cancelled") {
-    throw new Error("Sale is already cancelled");
+    throw new ForbiddenError("Sale is already cancelled");
   }
 
   // Start transaction to cancel sale and restore stock
@@ -486,11 +487,11 @@ export const updateSaleFulfillmentStatus = async (
   });
 
   if (!sale) {
-    throw new Error("Sale transaction not found");
+    throw new NotFoundError("Sale transaction not found");
   }
 
   if (sale.status !== "confirmed") {
-    throw new Error("Sale must be confirmed before updating fulfillment status");
+    throw new BadRequestError("Sale must be confirmed before updating fulfillment status");
   }
 
   return prisma.$transaction(async (tx) => {
@@ -544,15 +545,15 @@ export const markSaleAsPaid = async (id: string) => {
   });
 
   if (!sale) {
-    throw new Error("Sale transaction not found");
+    throw new NotFoundError("Sale transaction not found");
   }
 
   if (sale.status === "cancelled") {
-    throw new Error("Cannot pay a cancelled sale");
+    throw new BadRequestError("Cannot pay a cancelled sale");
   }
 
   if (sale.paid_at) {
-    throw new Error("Sale is already paid");
+    throw new BadRequestError("Sale is already paid");
   }
 
   return prisma.$transaction(async (tx) => {
@@ -577,7 +578,7 @@ export const updateSaleStatus = async (
   });
 
   if (!sale) {
-    throw new Error("Sale transaction not found");
+    throw new NotFoundError("Sale transaction not found");
   }
 
   const updatedSale = await prisma.saleTransaction.update({

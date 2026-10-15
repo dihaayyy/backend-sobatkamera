@@ -5,6 +5,7 @@ import type {
   TransactionStatus,
 } from "@prisma/client";
 import prisma from "../config/prisma.js";
+import { BadRequestError, ForbiddenError, NotFoundError } from "../errors/AppError.js";
 import type {
   CreateRentalInput,
   UpdateRentalInput,
@@ -162,7 +163,7 @@ export const getRentalById = async (id: string) => {
   });
 
   if (!rental) {
-    throw new Error("Rental transaction not found");
+    throw new NotFoundError("Rental transaction not found");
   }
 
   return rental;
@@ -180,24 +181,24 @@ export const createRental = async (
   });
 
   if (!product) {
-    throw new Error("Product not found");
+    throw new NotFoundError("Product not found");
   }
 
   if (product.status !== "published") {
-    throw new Error("Product is not available for rental");
+    throw new BadRequestError("Product is not available for rental");
   }
 
   if (product.stok_sewa <= 0) {
-    throw new Error("Product is out of stock for rental");
+    throw new BadRequestError("Product is out of stock for rental");
   }
 
   if (!product.harga_sewa_per_hari) {
-    throw new Error("Product is not available for rental");
+    throw new BadRequestError("Product is not available for rental");
   }
 
   // Check if user is trying to rent their own product
   if (product.owner_id === userId) {
-    throw new Error("You cannot rent your own product");
+    throw new BadRequestError("You cannot rent your own product");
   }
 
   // Calculate rental duration and total price
@@ -229,7 +230,7 @@ export const createRental = async (
   });
 
   if (overlappingRental) {
-    throw new Error("Product is already booked for the selected dates");
+    throw new BadRequestError("Product is already booked for the selected dates");
   }
 
   const paymentDeadline = getPaymentDeadline(rentalData.payment_method);
@@ -321,7 +322,7 @@ export const updateRental = async (
   });
 
   if (!rental) {
-    throw new Error("Rental transaction not found");
+    throw new NotFoundError("Rental transaction not found");
   }
 
   // Check authorization (renter, product owner, or admin can update)
@@ -330,12 +331,12 @@ export const updateRental = async (
   const isAdmin = userRole === "ADMIN";
 
   if (!isRenter && !isProductOwner && !isAdmin) {
-    throw new Error("Unauthorized to update this rental");
+    throw new ForbiddenError("Unauthorized to update this rental");
   }
 
   // Prevent updates if rental is completed or cancelled
   if (rental.status === "completed" || rental.status === "cancelled") {
-    throw new Error("Cannot update completed or cancelled rental");
+    throw new ForbiddenError("Cannot update completed or cancelled rental");
   }
 
   const {
@@ -412,7 +413,7 @@ export const cancelRental = async (
   });
 
   if (!rental) {
-    throw new Error("Rental transaction not found");
+    throw new NotFoundError("Rental transaction not found");
   }
 
   // Check authorization
@@ -421,12 +422,12 @@ export const cancelRental = async (
   const isAdmin = userRole === "ADMIN";
 
   if (!isRenter && !isProductOwner && !isAdmin) {
-    throw new Error("Unauthorized to cancel this rental");
+    throw new ForbiddenError("Unauthorized to cancel this rental");
   }
 
   // Check if rental can be cancelled
   if (rental.status === "completed" || rental.status === "cancelled") {
-    throw new Error("Rental is already completed or cancelled");
+    throw new ForbiddenError("Rental is already completed or cancelled");
   }
 
   const cancelledRental = await prisma.rentalTransaction.update({
@@ -585,7 +586,7 @@ export const updateRentalStatus = async (
   });
 
   if (!rental) {
-    throw new Error("Rental transaction not found");
+    throw new NotFoundError("Rental transaction not found");
   }
 
   const updatedRental = await prisma.rentalTransaction.update({
@@ -628,11 +629,11 @@ export const updateRentalFulfillmentStatus = async (
   });
 
   if (!rental) {
-    throw new Error("Rental transaction not found");
+    throw new NotFoundError("Rental transaction not found");
   }
 
   if (rental.status !== "confirmed") {
-    throw new Error("Rental must be confirmed before updating fulfillment status");
+    throw new BadRequestError("Rental must be confirmed before updating fulfillment status");
   }
 
   return prisma.$transaction(async (tx) => {
@@ -701,15 +702,15 @@ export const markRentalAsPaid = async (id: string) => {
   });
 
   if (!rental) {
-    throw new Error("Rental transaction not found");
+    throw new NotFoundError("Rental transaction not found");
   }
 
   if (rental.status === "cancelled") {
-    throw new Error("Cannot pay a cancelled rental");
+    throw new BadRequestError("Cannot pay a cancelled rental");
   }
 
   if (rental.paid_at) {
-    throw new Error("Rental is already paid");
+    throw new BadRequestError("Rental is already paid");
   }
 
   return prisma.$transaction(async (tx) => {
@@ -734,7 +735,7 @@ export const updateDepositStatus = async (
   });
 
   if (!rental) {
-    throw new Error("Rental transaction not found");
+    throw new NotFoundError("Rental transaction not found");
   }
 
   const updatedRental = await prisma.rentalTransaction.update({

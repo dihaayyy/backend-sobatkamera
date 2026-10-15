@@ -8,7 +8,6 @@ import {
 } from "../services/wishlist.service.js";
 import { response } from "../utils/response.js";
 import { sendServiceError } from "../utils/serviceError.js";
-import { WISHLIST_ERROR_STATUS } from "../errors/wishlist.errors.js";
 
 // GET: Get user's wishlist
 export const getWishlistController = async (req: Request, res: Response) => {
@@ -23,7 +22,7 @@ export const getWishlistController = async (req: Request, res: Response) => {
 
     return response.success(res, result, "Wishlist retrieved successfully");
   } catch (error) {
-    return sendServiceError(res, error, "Failed to get wishlist", WISHLIST_ERROR_STATUS);
+    return sendServiceError(res, error, "Failed to get wishlist");
   }
 };
 
@@ -34,7 +33,7 @@ export const addToWishlistController = async (req: Request, res: Response) => {
 
     return response.success(res, item, "Product added to wishlist successfully", 201);
   } catch (error) {
-    return sendServiceError(res, error, "Failed to add product to wishlist", WISHLIST_ERROR_STATUS);
+    return sendServiceError(res, error, "Failed to add product to wishlist");
   }
 };
 
@@ -45,7 +44,7 @@ export const checkWishlistController = async (req: Request<{ product_id: string 
 
     return response.success(res, result, "Wishlist status retrieved successfully");
   } catch (error) {
-    return sendServiceError(res, error, "Failed to check wishlist", WISHLIST_ERROR_STATUS);
+    return sendServiceError(res, error, "Failed to check wishlist");
   }
 };
 
@@ -56,6 +55,6 @@ export const removeFromWishlistController = async (req: Request<{ product_id: st
 
     return response.success(res, null, "Product removed from wishlist successfully");
   } catch (error) {
-    return sendServiceError(res, error, "Failed to remove product from wishlist", WISHLIST_ERROR_STATUS);
+    return sendServiceError(res, error, "Failed to remove product from wishlist");
   }
 };

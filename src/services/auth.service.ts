@@ -1,6 +1,11 @@
 import jwt from "jsonwebtoken";
 import bcrypt from "bcrypt";
 import prisma from "../config/prisma.js";
+import {
+  BadRequestError,
+  NotFoundError,
+  UnauthorizedError,
+} from "../errors/AppError.js";
 import type { RegisterInput } from "../models/auth.model.js";
 
 // User-related database operations
@@ -35,7 +40,7 @@ export const registerUser = async (userData: RegisterInput) => {
   // Check if user's email is already registered
   const existingUserByEmail = await findUserByEmail(userData.email);
   if (existingUserByEmail) {
-    throw new Error("Email is already registered");
+    throw new BadRequestError("Email is already registered");
   }
 
   // Creating new user
@@ -46,15 +51,15 @@ export const registerUser = async (userData: RegisterInput) => {
   return userWithoutPassword;
 };
 
-export const verifyUserOtp = async (email: string, otp: string) => {
+export const verifyUserOtp = async (email: string) => {
   // Find user by Email
   const user = await findUserByEmail(email);
   if (!user) {
-    throw new Error("User not found");
+    throw new NotFoundError("User not found");
   }
 
   if (user.is_verified) {
-    throw new Error("User is already verified");
+    throw new BadRequestError("User is already verified");
   }
 
   // Update user verification status
@@ -64,26 +69,26 @@ export const verifyUserOtp = async (email: string, otp: string) => {
   });
 
   // Return user without password for safety
-  const { password, ...userWithoutPassword } = user;
+  const { password, ...userWithoutPassword } = updatedUser;
   return userWithoutPassword;
 };
 
 export const loginUser = async (email: string, password: string) => {
-  // Find user
+  // Find user (pesan sama untuk email & password salah agar email tidak bisa ditebak)
   const user = await findUserByEmail(email);
   if (!user) {
-    throw new Error("User not found");
+    throw new UnauthorizedError("Invalid email or password");
   }
 
   // Check if user's email is already verified
   if (!user.is_verified) {
-    throw new Error("Please verify your email first.");
+    throw new UnauthorizedError("Please verify your email first.");
   }
 
   // Validating the Password
   const isPasswordValid = await validatePassword(password, user.password);
   if (!isPasswordValid) {
-    throw new Error("Invalid password");
+    throw new UnauthorizedError("Invalid email or password");
   }
 
   // Generating JWT Token

@@ -11,6 +11,7 @@ import {
   verifyUserOtp,
 } from "../services/auth.service.js";
 import { response } from "../utils/response.js";
+import { sendServiceError } from "../utils/serviceError.js";
 
 // Register user and Send OTP
 export const register = async (req: Request, res: Response) => {
@@ -37,11 +38,7 @@ export const register = async (req: Request, res: Response) => {
       201
     );
   } catch (error) {
-    // if email already registered
-    if (error.message === "Email already registered") {
-      return response.error(res, error.message, 400);
-    }
-    return response.error(res, "Failed to register user", 500, error.message);
+    return sendServiceError(res, error, "Failed to register user");
   }
 };
 
@@ -58,7 +55,7 @@ export const verifyOtp = async (req: Request, res: Response) => {
     }
 
     // Update user verification status
-    const verifiedUser = await verifyUserOtp(email, otp);
+    const verifiedUser = await verifyUserOtp(email);
 
     return response.success(
       res,
@@ -72,13 +69,7 @@ export const verifyOtp = async (req: Request, res: Response) => {
       "OTP verified successfully"
     );
   } catch (error) {
-    if (error.message === "User not found") {
-      return response.error(res, error.message, 404);
-    }
-    if (error.message === "User already verified") {
-      return response.error(res, error.message, 400);
-    }
-    return response.error(res, "Failed to verify OTP", 500, error.message);
+    return sendServiceError(res, error, "Failed to verify OTP");
   }
 };
 
@@ -97,7 +88,7 @@ export const requestOTP = async (req: Request, res: Response) => {
       200
     );
   } catch (error) {
-    return response.error(res, "Failed to send OTP", 500, error.message);
+    return sendServiceError(res, error, "Failed to send OTP");
   }
 };
 
@@ -108,15 +99,6 @@ export const login = async (req: Request, res: Response) => {
 
     return response.success(res, result, "Login Successful");
   } catch (error) {
-    if (
-      error.message === "User not found" ||
-      error.message === "Invalid password"
-    ) {
-      return response.error(res, "Invalid email or password", 401);
-    }
-    if (error.message === "Please verify your email first") {
-      return response.error(res, error.message, 401);
-    }
-    return response.error(res, "Failed to login", 500, error.message);
+    return sendServiceError(res, error, "Failed to login");
   }
 };

@@ -1,5 +1,6 @@
 import type { ComplaintStatus, Prisma } from "@prisma/client";
 import prisma from "../config/prisma.js";
+import { BadRequestError, ForbiddenError, NotFoundError } from "../errors/AppError.js";
 import type {
   CreateComplaintInput,
   UpdateComplaintStatusInput,
@@ -95,15 +96,15 @@ export const createComplaint = async (
       });
 
   if (!transaction) {
-    throw new Error("Transaction not found");
+    throw new NotFoundError("Transaction not found");
   }
 
   if (transaction.user_id !== userId) {
-    throw new Error("You can only complain about your own transactions");
+    throw new ForbiddenError("You can only complain about your own transactions");
   }
 
   if (transaction.status === "pending" || transaction.status === "cancelled") {
-    throw new Error("Only confirmed or completed transactions can be complained about");
+    throw new BadRequestError("Only confirmed or completed transactions can be complained about");
   }
 
   const transactionWhere = data.rental_transaction_id
@@ -115,7 +116,7 @@ export const createComplaint = async (
   });
 
   if (openComplaint) {
-    throw new Error("An open complaint already exists for this transaction");
+    throw new BadRequestError("An open complaint already exists for this transaction");
   }
 
   return prisma.complaint.create({
@@ -154,7 +155,7 @@ export const getComplaintById = async (
   });
 
   if (!complaint) {
-    throw new Error("Complaint not found");
+    throw new NotFoundError("Complaint not found");
   }
 
   const isComplainant = complaint.user_id === userId;
@@ -162,7 +163,7 @@ export const getComplaintById = async (
   const isAdmin = userRole === "ADMIN";
 
   if (!isComplainant && !isProductOwner && !isAdmin) {
-    throw new Error("Unauthorized to view this complaint");
+    throw new ForbiddenError("Unauthorized to view this complaint");
   }
 
   if (isComplainant && complaint.has_unread_update) {
@@ -189,14 +190,14 @@ export const updateComplaintStatus = async (
   });
 
   if (!complaint) {
-    throw new Error("Complaint not found");
+    throw new NotFoundError("Complaint not found");
   }
 
   const isProductOwner = complaint.product.owner_id === userId;
   const isAdmin = userRole === "ADMIN";
 
   if (!isProductOwner && !isAdmin) {
-    throw new Error("Unauthorized to update this complaint");
+    throw new ForbiddenError("Unauthorized to update this complaint");
   }
 
   return prisma.complaint.update({

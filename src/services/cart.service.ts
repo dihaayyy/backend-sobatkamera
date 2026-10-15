@@ -1,5 +1,6 @@
 import type { Prisma } from "@prisma/client";
 import prisma from "../config/prisma.js";
+import { BadRequestError, NotFoundError } from "../errors/AppError.js";
 import type { AddToCartInput } from "../models/cart.model.js";
 
 const cartProductSelect = {
@@ -47,7 +48,7 @@ const findCartItemForUser = async (id: string, userId: string) => {
   });
 
   if (!item || item.user_id !== userId) {
-    throw new Error("Cart item not found");
+    throw new NotFoundError("Cart item not found");
   }
 
   return item;
@@ -80,11 +81,11 @@ export const addToCart = async (data: AddToCartInput, userId: string) => {
   });
 
   if (!product) {
-    throw new Error("Product not found");
+    throw new NotFoundError("Product not found");
   }
 
   if (product.owner_id === userId) {
-    throw new Error("You cannot add your own product to the cart");
+    throw new BadRequestError("You cannot add your own product to the cart");
   }
 
   const isRental = data.mode === "sewa";
@@ -92,13 +93,13 @@ export const addToCart = async (data: AddToCartInput, userId: string) => {
   const stock = isRental ? product.stok_sewa : product.stok_jual;
 
   if (product.status !== "published" || !price) {
-    throw new Error(
+    throw new BadRequestError(
       isRental ? "Product is not available for rental" : "Product is not available for sale"
     );
   }
 
   if (stock <= 0) {
-    throw new Error("Product is out of stock");
+    throw new BadRequestError("Product is out of stock");
   }
 
   const rentalDays = isRental ? data.rental_days : null;
@@ -133,7 +134,7 @@ export const updateCartItem = async (
   const item = await findCartItemForUser(id, userId);
 
   if (item.mode !== "sewa") {
-    throw new Error("Only rental items have rental days");
+    throw new BadRequestError("Only rental items have rental days");
   }
 
   const updatedItem = await prisma.cartItem.update({
