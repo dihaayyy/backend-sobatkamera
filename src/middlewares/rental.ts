@@ -4,9 +4,15 @@ import {
   updateRentalSchema,
   rentalQuerySchema,
   updateRentalStatusSchema,
-  updateDepositStatusSchema
+  updateDepositStatusSchema,
+  updateFulfillmentStatusSchema
 } from "../models/rental.model.js";
 import { response } from "../utils/response.js";
+import { validate } from "./validate.js";
+
+export const validateUpdateFulfillmentStatus = validate(
+  updateFulfillmentStatusSchema
+);
 
 export const validateCreateRental = (
   req: Request,

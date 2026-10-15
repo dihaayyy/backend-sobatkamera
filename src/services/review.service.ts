@@ -448,6 +448,85 @@ export const getUserReviews = async (
   };
 };
 
+// Get completed rentals/purchases whose product the user has not reviewed yet
+export const getPendingReviews = async (userId: string) => {
+  const where = {
+    user_id: userId,
+    status: "completed" as const,
+    product: {
+      owner_id: { not: userId },
+      reviews: { none: { user_id: userId } },
+    },
+  };
+  const productSelect = {
+    product_id: true,
+    nama_kamera: true,
+    gambar: true,
+    owner: {
+      select: {
+        user_id: true,
+        name: true,
+        fullname: true,
+      },
+    },
+  };
+
+  const [rentals, sales] = await Promise.all([
+    prisma.rentalTransaction.findMany({
+      where,
+      select: {
+        rental_transaction_id: true,
+        created_at: true,
+        product: { select: productSelect },
+      },
+      orderBy: { created_at: "desc" },
+    }),
+    prisma.saleTransaction.findMany({
+      where,
+      select: {
+        sale_transaction_id: true,
+        created_at: true,
+        product: { select: productSelect },
+      },
+      orderBy: { created_at: "desc" },
+    }),
+  ]);
+
+  // Satu review per produk, jadi ambil transaksi terbaru untuk tiap produk
+  const pending = new Map<
+    string,
+    {
+      product: (typeof rentals)[number]["product"];
+      transaction_type: "sewa" | "beli";
+      transaction_id: string;
+      transaction_date: Date;
+    }
+  >();
+
+  const candidates = [
+    ...rentals.map((rental) => ({
+      product: rental.product,
+      transaction_type: "sewa" as const,
+      transaction_id: rental.rental_transaction_id,
+      transaction_date: rental.created_at,
+    })),
+    ...sales.map((sale) => ({
+      product: sale.product,
+      transaction_type: "beli" as const,
+      transaction_id: sale.sale_transaction_id,
+      transaction_date: sale.created_at,
+    })),
+  ].sort((a, b) => b.transaction_date.getTime() - a.transaction_date.getTime());
+
+  for (const candidate of candidates) {
+    if (!pending.has(candidate.product.product_id)) {
+      pending.set(candidate.product.product_id, candidate);
+    }
+  }
+
+  return [...pending.values()];
+};
+
 // Get reviews for products owned by user
 export const getOwnerProductReviews = async (
   ownerId: string,

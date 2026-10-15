@@ -4,6 +4,11 @@ import productRoutes from "./product.routes.js";
 import rentalRoutes from "./rental.routes.js";
 import saleRoutes from "./sale.routes.js";
 import reviewRoutes from "./review.routes.js";
+import notificationRoutes from "./notification.routes.js";
+import chatRoutes from "./chat.routes.js";
+import complaintRoutes from "./complaint.routes.js";
+import cartRoutes from "./cart.routes.js";
+import wishlistRoutes from "./wishlist.routes.js";
 
 
 const router = Router();
@@ -13,6 +18,11 @@ router.use("/products", productRoutes);
 router.use("/rentals", rentalRoutes);
 router.use("/sales", saleRoutes);
 router.use("/reviews", reviewRoutes);
+router.use("/notifications", notificationRoutes);
+router.use("/chats", chatRoutes);
+router.use("/complaints", complaintRoutes);
+router.use("/cart", cartRoutes);
+router.use("/wishlist", wishlistRoutes);
 
 
 export default router;

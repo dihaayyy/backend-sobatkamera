@@ -1,14 +1,24 @@
-import type { Prisma, TransactionStatus } from "@prisma/client";
+import type {
+  FulfillmentStatus,
+  Prisma,
+  TransactionStatus,
+} from "@prisma/client";
 import prisma from "../config/prisma.js";
 import type {
   CreateSaleInput,
   UpdateSaleInput,
 } from "../models/sale.model.js";
+import { getPaymentDeadline } from "../utils/payment.js";
+import {
+  createNotification,
+  resolvePaymentNotifications,
+} from "./notification.service.js";
 
 export interface SaleFilters {
   page?: number | string;
   limit?: number | string;
   status?: string;
+  fulfillment_status?: string;
   user_id?: string;
   product_id?: string;
   payment_method?: string;
@@ -20,6 +30,7 @@ export const getAllSales = async (filters: SaleFilters = {}) => {
     page = 1,
     limit = 10,
     status,
+    fulfillment_status,
     user_id,
     product_id,
     payment_method,
@@ -31,6 +42,11 @@ export const getAllSales = async (filters: SaleFilters = {}) => {
   // Filter by status
   if (status) {
     where.status = status as TransactionStatus;
+  }
+
+  // Filter by fulfillment status
+  if (fulfillment_status) {
+    where.fulfillment_status = fulfillment_status as FulfillmentStatus;
   }
 
   // Filter by user
@@ -160,6 +176,8 @@ export const createSale = async (saleData: CreateSaleInput, userId: string) => {
     throw new Error("You cannot buy your own product");
   }
 
+  const paymentDeadline = getPaymentDeadline(saleData.payment_method);
+
   // Start transaction to create sale and update stock
   const result = await prisma.$transaction(async (tx) => {
     // Create sale transaction
@@ -170,6 +188,7 @@ export const createSale = async (saleData: CreateSaleInput, userId: string) => {
         total_harga: product.harga_jual!, // sudah dicek tidak null di atas
         payment_method: saleData.payment_method || null,
         shipping_address: saleData.shipping_address || null,
+        payment_deadline: paymentDeadline,
         status: "pending",
       },
       include: {
@@ -201,6 +220,22 @@ export const createSale = async (saleData: CreateSaleInput, userId: string) => {
       where: { product_id: saleData.product_id },
       data: { stok_jual: product.stok_jual - 1 },
     });
+
+    // Ingatkan pembeli untuk membayar sebelum tenggat
+    if (paymentDeadline) {
+      await createNotification(
+        {
+          user_id: userId,
+          product_id: sale.product_id,
+          type: "payment_deadline",
+          transaction_type: "beli",
+          deadline: paymentDeadline,
+          amount: sale.total_harga,
+          sale_transaction_id: sale.sale_transaction_id,
+        },
+        tx
+      );
+    }
 
     return sale;
   });
@@ -337,11 +372,13 @@ export const getUserSales = async (
   userId: string,
   filters: SaleFilters = {}
 ) => {
-  const { page = 1, limit = 10, status } = filters;
+  const { page = 1, limit = 10, status, fulfillment_status } = filters;
   const skip = (Number(page) - 1) * Number(limit);
   const where: Prisma.SaleTransactionWhereInput = { user_id: userId };
 
   if (status) where.status = status as TransactionStatus;
+  if (fulfillment_status)
+    where.fulfillment_status = fulfillment_status as FulfillmentStatus;
 
   const [sales, totalSales] = await Promise.all([
     prisma.saleTransaction.findMany({
@@ -387,7 +424,7 @@ export const getOwnerSales = async (
   ownerId: string,
   filters: SaleFilters = {}
 ) => {
-  const { page = 1, limit = 10, status } = filters;
+  const { page = 1, limit = 10, status, fulfillment_status } = filters;
   const skip = (Number(page) - 1) * Number(limit);
 
   const where: Prisma.SaleTransactionWhereInput = {
@@ -397,6 +434,8 @@ export const getOwnerSales = async (
   };
 
   if (status) where.status = status as TransactionStatus;
+  if (fulfillment_status)
+    where.fulfillment_status = fulfillment_status as FulfillmentStatus;
 
   const [sales, totalSales] = await Promise.all([
     prisma.saleTransaction.findMany({
@@ -435,6 +474,97 @@ export const getOwnerSales = async (
       totalPages: Math.ceil(totalSales / Number(limit)),
     },
   };
+};
+
+// Update fulfillment status: diproses / siap_diambil / diantar / sampai (Admin/Owner only)
+export const updateSaleFulfillmentStatus = async (
+  id: string,
+  fulfillmentStatus: FulfillmentStatus
+) => {
+  const sale = await prisma.saleTransaction.findUnique({
+    where: { sale_transaction_id: id },
+  });
+
+  if (!sale) {
+    throw new Error("Sale transaction not found");
+  }
+
+  if (sale.status !== "confirmed") {
+    throw new Error("Sale must be confirmed before updating fulfillment status");
+  }
+
+  return prisma.$transaction(async (tx) => {
+    const updatedSale = await tx.saleTransaction.update({
+      where: { sale_transaction_id: id },
+      data: { fulfillment_status: fulfillmentStatus },
+      include: {
+        user: {
+          select: {
+            user_id: true,
+            name: true,
+            fullname: true,
+            email: true,
+          },
+        },
+        product: {
+          include: {
+            owner: {
+              select: {
+                user_id: true,
+                name: true,
+                fullname: true,
+                email: true,
+              },
+            },
+          },
+        },
+      },
+    });
+
+    await createNotification(
+      {
+        user_id: sale.user_id,
+        product_id: sale.product_id,
+        type: "order",
+        transaction_type: "beli",
+        order_status: fulfillmentStatus,
+        sale_transaction_id: id,
+      },
+      tx
+    );
+
+    return updatedSale;
+  });
+};
+
+// Mark sale as paid (Admin/Owner only)
+export const markSaleAsPaid = async (id: string) => {
+  const sale = await prisma.saleTransaction.findUnique({
+    where: { sale_transaction_id: id },
+  });
+
+  if (!sale) {
+    throw new Error("Sale transaction not found");
+  }
+
+  if (sale.status === "cancelled") {
+    throw new Error("Cannot pay a cancelled sale");
+  }
+
+  if (sale.paid_at) {
+    throw new Error("Sale is already paid");
+  }
+
+  return prisma.$transaction(async (tx) => {
+    const updatedSale = await tx.saleTransaction.update({
+      where: { sale_transaction_id: id },
+      data: { paid_at: new Date() },
+    });
+
+    await resolvePaymentNotifications({ sale_transaction_id: id }, tx);
+
+    return updatedSale;
+  });
 };
 
 // Update sale status (Admin/Owner only)

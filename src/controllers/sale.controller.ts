@@ -8,7 +8,9 @@ import {
   cancelSale,
   getUserSales,
   getOwnerSales,
-  updateSaleStatus
+  updateSaleStatus,
+  updateSaleFulfillmentStatus,
+  markSaleAsPaid
 } from "../services/sale.service.js";
 import { response } from "../utils/response.js";
 import type { UpdateSaleInput } from "../models/sale.model.js";
@@ -23,7 +25,8 @@ export const getAllSalesController = async (req: Request, res: Response) => {
       status: query.status,
       user_id: query.user_id,
       product_id: query.product_id,
-      payment_method: query.payment_method
+      payment_method: query.payment_method,
+      fulfillment_status: query.fulfillment_status
     };
 
     const result = await getAllSales(filters);
@@ -161,7 +164,8 @@ export const getUserSalesController = async (req: Request, res: Response) => {
     const filters = {
       page: query.page || 1,
       limit: query.limit || 10,
-      status: query.status
+      status: query.status,
+      fulfillment_status: query.fulfillment_status
     };
 
     const result = await getUserSales(userId, filters);
@@ -181,7 +185,8 @@ export const getOwnerSalesController = async (req: Request, res: Response) => {
     const filters = {
       page: query.page || 1,
       limit: query.limit || 10,
-      status: query.status
+      status: query.status,
+      fulfillment_status: query.fulfillment_status
     };
 
     const result = await getOwnerSales(ownerId, filters);
@@ -219,5 +224,71 @@ export const updateSaleStatusController = async (req: Request<{ id: string }>, r
     }
     console.error("Error updating sale status:", error);
     return response.error(res, "Failed to update sale status", 500, error.message);
+  }
+};
+
+// PUT: Update fulfillment status (Admin/Owner only)
+export const updateSaleFulfillmentStatusController = async (req: Request<{ id: string }>, res: Response) => {
+  try {
+    const { id } = req.params;
+    const { fulfillment_status } = req.body;
+    const userId = req.user!.userId;
+    const userRole = req.user!.role;
+
+    // Check if user is admin or product owner
+    const sale = await getSaleById(id);
+    const isProductOwner = sale.product.owner_id === userId;
+    const isAdmin = userRole === "ADMIN";
+
+    if (!isProductOwner && !isAdmin) {
+      return response.error(res, "Unauthorized to update fulfillment status", 403);
+    }
+
+    const updatedSale = await updateSaleFulfillmentStatus(id, fulfillment_status);
+
+    return response.success(res, updatedSale, "Fulfillment status updated successfully");
+  } catch (error) {
+    if (error.message === "Sale transaction not found") {
+      return response.error(res, error.message, 404);
+    }
+    if (error.message === "Sale must be confirmed before updating fulfillment status") {
+      return response.error(res, error.message, 400);
+    }
+    console.error("Error updating fulfillment status:", error);
+    return response.error(res, "Failed to update fulfillment status", 500, error.message);
+  }
+};
+
+// PUT: Mark sale as paid (Admin/Owner only)
+export const markSaleAsPaidController = async (req: Request<{ id: string }>, res: Response) => {
+  try {
+    const { id } = req.params;
+    const userId = req.user!.userId;
+    const userRole = req.user!.role;
+
+    // Check if user is admin or product owner
+    const sale = await getSaleById(id);
+    const isProductOwner = sale.product.owner_id === userId;
+    const isAdmin = userRole === "ADMIN";
+
+    if (!isProductOwner && !isAdmin) {
+      return response.error(res, "Unauthorized to confirm payment", 403);
+    }
+
+    const updatedSale = await markSaleAsPaid(id);
+
+    return response.success(res, updatedSale, "Payment confirmed successfully");
+  } catch (error) {
+    if (error.message === "Sale transaction not found") {
+      return response.error(res, error.message, 404);
+    }
+    if (
+      error.message === "Cannot pay a cancelled sale" ||
+      error.message === "Sale is already paid"
+    ) {
+      return response.error(res, error.message, 400);
+    }
+    console.error("Error confirming sale payment:", error);
+    return response.error(res, "Failed to confirm payment", 500, error.message);
   }
 };

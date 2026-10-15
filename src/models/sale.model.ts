@@ -21,7 +21,10 @@ export const saleQuerySchema = z.object({
   status: z.enum(["pending", "confirmed", "completed", "cancelled"]).optional(),
   user_id: z.string().optional(),
   product_id: z.string().optional(),
-  payment_method: z.string().optional()
+  payment_method: z.string().optional(),
+  fulfillment_status: z
+    .enum(["diproses", "siap_diambil", "diantar", "sampai"])
+    .optional()
 });
 
 // Schema for updating sale status

@@ -10,6 +10,8 @@ import {
   getOwnerRentals,
   updateRentalStatus,
   updateDepositStatus,
+  updateRentalFulfillmentStatus,
+  markRentalAsPaid,
 } from "../services/rental.service.js";
 import { response } from "../utils/response.js";
 import type { UpdateRentalInput } from "../models/rental.model.js";
@@ -28,6 +30,7 @@ export const getAllRentalsController = async (req: Request, res: Response) => {
       start_date: query.start_date,
       end_date: query.end_date,
       payment_method: query.payment_method,
+      fulfillment_status: query.fulfillment_status,
     };
 
     const result = await getAllRentals(filters);
@@ -235,6 +238,7 @@ export const getUserRentalsController = async (req: Request, res: Response) => {
       limit: query.limit || 10,
       status: query.status,
       deposit_status: query.deposit_status,
+      fulfillment_status: query.fulfillment_status,
     };
 
     const result = await getUserRentals(userId, filters);
@@ -265,6 +269,7 @@ export const getOwnerRentalsController = async (req: Request, res: Response) => 
       limit: query.limit || 10,
       status: query.status,
       deposit_status: query.deposit_status,
+      fulfillment_status: query.fulfillment_status,
     };
 
     const result = await getOwnerRentals(ownerId, filters);
@@ -317,6 +322,86 @@ export const updateRentalStatusController = async (req: Request<{ id: string }>,
     return response.error(
       res,
       "Failed to update rental status",
+      500,
+      error.message
+    );
+  }
+};
+
+// PUT: Update fulfillment status (Admin/Owner only)
+export const updateRentalFulfillmentStatusController = async (req: Request<{ id: string }>, res: Response) => {
+  try {
+    const { id } = req.params;
+    const { fulfillment_status } = req.body;
+    const userId = req.user!.userId;
+    const userRole = req.user!.role;
+
+    // Check if user is admin or product owner
+    const rental = await getRentalById(id);
+    const isProductOwner = rental.product.owner_id === userId;
+    const isAdmin = userRole === "ADMIN";
+
+    if (!isProductOwner && !isAdmin) {
+      return response.error(res, "Unauthorized to update fulfillment status", 403);
+    }
+
+    const updatedRental = await updateRentalFulfillmentStatus(id, fulfillment_status);
+
+    return response.success(
+      res,
+      updatedRental,
+      "Fulfillment status updated successfully"
+    );
+  } catch (error) {
+    if (error.message === "Rental transaction not found") {
+      return response.error(res, error.message, 404);
+    }
+    if (error.message === "Rental must be confirmed before updating fulfillment status") {
+      return response.error(res, error.message, 400);
+    }
+    console.error("Error updating fulfillment status:", error);
+    return response.error(
+      res,
+      "Failed to update fulfillment status",
+      500,
+      error.message
+    );
+  }
+};
+
+// PUT: Mark rental as paid (Admin/Owner only)
+export const markRentalAsPaidController = async (req: Request<{ id: string }>, res: Response) => {
+  try {
+    const { id } = req.params;
+    const userId = req.user!.userId;
+    const userRole = req.user!.role;
+
+    // Check if user is admin or product owner
+    const rental = await getRentalById(id);
+    const isProductOwner = rental.product.owner_id === userId;
+    const isAdmin = userRole === "ADMIN";
+
+    if (!isProductOwner && !isAdmin) {
+      return response.error(res, "Unauthorized to confirm payment", 403);
+    }
+
+    const updatedRental = await markRentalAsPaid(id);
+
+    return response.success(res, updatedRental, "Payment confirmed successfully");
+  } catch (error) {
+    if (error.message === "Rental transaction not found") {
+      return response.error(res, error.message, 404);
+    }
+    if (
+      error.message === "Cannot pay a cancelled rental" ||
+      error.message === "Rental is already paid"
+    ) {
+      return response.error(res, error.message, 400);
+    }
+    console.error("Error confirming rental payment:", error);
+    return response.error(
+      res,
+      "Failed to confirm payment",
       500,
       error.message
     );

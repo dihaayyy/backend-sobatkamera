@@ -68,6 +68,17 @@ export const rentalQuerySchema = z.object({
   start_date: z.string().optional(),
   end_date: z.string().optional(),
   payment_method: z.string().optional(), // ✅ TAMBAHAN BARU untuk filtering
+  fulfillment_status: z
+    .enum(["diproses", "siap_diambil", "diantar", "sampai"])
+    .optional(),
+});
+
+// Schema for updating fulfillment (pengiriman/pengambilan) status
+export const updateFulfillmentStatusSchema = z.object({
+  fulfillment_status: z.enum(["diproses", "siap_diambil", "diantar", "sampai"], {
+    error: () =>
+      "Fulfillment status must be 'diproses', 'siap_diambil', 'diantar', or 'sampai'",
+  }),
 });
 
 // Schema for updating deposit status

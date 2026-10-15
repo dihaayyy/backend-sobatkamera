@@ -9,6 +9,7 @@ import {
   deleteReview,
   getUserReviews,
   getOwnerProductReviews,
+  getPendingReviews,
 } from "../services/review.service.js";
 import { response } from "../utils/response.js";
 import type { UpdateReviewInput } from "../models/review.model.js";
@@ -193,6 +194,27 @@ export const getUserReviewsController = async (req: Request, res: Response) => {
     return response.error(
       res,
       "Failed to get user reviews",
+      500,
+      error.message
+    );
+  }
+};
+
+// GET: Get completed transactions the user has not reviewed yet
+export const getPendingReviewsController = async (req: Request, res: Response) => {
+  try {
+    const result = await getPendingReviews(req.user!.userId);
+
+    return response.success(
+      res,
+      result,
+      "Pending reviews retrieved successfully"
+    );
+  } catch (error) {
+    console.error("Error getting pending reviews:", error);
+    return response.error(
+      res,
+      "Failed to get pending reviews",
       500,
       error.message
     );

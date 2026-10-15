@@ -7,7 +7,8 @@ import {
   updateReviewController,
   deleteReviewController,
   getUserReviewsController,
-  getOwnerProductReviewsController
+  getOwnerProductReviewsController,
+  getPendingReviewsController
 } from "../controllers/review.controller.js";
 import {
   validateCreateReview,
@@ -26,6 +27,7 @@ router.get("/product/:product_id", validateProductReviews, getProductReviewsCont
 router.post("/", authenticateToken, validateCreateReview, createReviewController);
 router.get("/my-reviews", authenticateToken, getUserReviewsController);
 router.get("/my-products-reviews", authenticateToken, getOwnerProductReviewsController);
+router.get("/pending", authenticateToken, getPendingReviewsController);
 router.get("/:id", authenticateToken, getReviewByIdController);
 router.put("/:id", authenticateToken, validateUpdateReview, updateReviewController);
 router.delete("/:id", authenticateToken, deleteReviewController);
