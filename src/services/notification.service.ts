@@ -62,7 +62,7 @@ export const getUserNotifications = async (
   } else if (category === "tenggat") {
     where.type = { in: DEADLINE_TYPES };
   } else if (category === "transaksi") {
-    where.type = "order";
+    where.type = { in: ["order", "payment_expired"] };
   }
 
   if (is_read !== undefined) {

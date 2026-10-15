@@ -5,7 +5,11 @@ import type {
   TransactionStatus,
 } from "@prisma/client";
 import prisma from "../config/prisma.js";
-import { BadRequestError, ForbiddenError, NotFoundError } from "../errors/AppError.js";
+import {
+  BadRequestError,
+  ForbiddenError,
+  NotFoundError,
+} from "../errors/AppError.js";
 import type {
   CreateRentalInput,
   UpdateRentalInput,
@@ -172,7 +176,7 @@ export const getRentalById = async (id: string) => {
 // Create new rental transaction
 export const createRental = async (
   rentalData: CreateRentalInput,
-  userId: string
+  userId: string,
 ) => {
   // Validate product exists and has rental stock
   const product = await prisma.product.findUnique({
@@ -205,7 +209,7 @@ export const createRental = async (
   const startDate = new Date(rentalData.tanggal_mulai);
   const endDate = new Date(rentalData.tanggal_selesai);
   const rentalDays = Math.ceil(
-    (endDate.getTime() - startDate.getTime()) / (1000 * 60 * 60 * 24)
+    (endDate.getTime() - startDate.getTime()) / (1000 * 60 * 60 * 24),
   );
   const totalHarga = Number(product.harga_sewa_per_hari) * rentalDays;
 
@@ -230,7 +234,9 @@ export const createRental = async (
   });
 
   if (overlappingRental) {
-    throw new BadRequestError("Product is already booked for the selected dates");
+    throw new BadRequestError(
+      "Product is already booked for the selected dates",
+    );
   }
 
   const paymentDeadline = getPaymentDeadline(rentalData.payment_method);
@@ -295,7 +301,7 @@ export const createRental = async (
           amount: rental.total_harga,
           rental_transaction_id: rental.rental_transaction_id,
         },
-        tx
+        tx,
       );
     }
 
@@ -310,7 +316,7 @@ export const updateRental = async (
   id: string,
   rentalData: UpdateRentalInput,
   userId: string,
-  userRole: string
+  userRole: string,
 ) => {
   // Check if rental exists
   const rental = await prisma.rentalTransaction.findUnique({
@@ -359,7 +365,7 @@ export const updateRental = async (
     const startDate = new Date(tanggal_mulai || rental.tanggal_mulai);
     const endDate = new Date(tanggal_selesai || rental.tanggal_selesai);
     const rentalDays = Math.ceil(
-      (endDate.getTime() - startDate.getTime()) / (1000 * 60 * 60 * 24)
+      (endDate.getTime() - startDate.getTime()) / (1000 * 60 * 60 * 24),
     );
     updateData.total_harga =
       Number(rental.product.harga_sewa_per_hari) * rentalDays;
@@ -402,7 +408,7 @@ export const updateRental = async (
 export const cancelRental = async (
   id: string,
   userId: string,
-  userRole: string
+  userRole: string,
 ) => {
   const rental = await prisma.rentalTransaction.findUnique({
     where: { rental_transaction_id: id },
@@ -430,34 +436,46 @@ export const cancelRental = async (
     throw new ForbiddenError("Rental is already completed or cancelled");
   }
 
-  const cancelledRental = await prisma.rentalTransaction.update({
-    where: { rental_transaction_id: id },
-    data: {
-      status: "cancelled",
-      deposit_status: rental.deposit_status === "paid" ? "refunded" : "pending",
-    },
-    include: {
-      user: {
-        select: {
-          user_id: true,
-          name: true,
-          fullname: true,
-          email: true,
-        },
+  const cancelledRental = await prisma.$transaction(async (tx) => {
+    const updated = await tx.rentalTransaction.update({
+      where: { rental_transaction_id: id },
+      data: {
+        status: "cancelled",
+        deposit_status:
+          rental.deposit_status === "paid" ? "refunded" : "pending",
       },
-      product: {
-        include: {
-          owner: {
-            select: {
-              user_id: true,
-              name: true,
-              fullname: true,
-              email: true,
+      include: {
+        user: {
+          select: {
+            user_id: true,
+            name: true,
+            fullname: true,
+            email: true,
+          },
+        },
+        product: {
+          include: {
+            owner: {
+              select: {
+                user_id: true,
+                name: true,
+                fullname: true,
+                email: true,
+              },
             },
           },
         },
       },
-    },
+    });
+
+    await tx.product.update({
+      where: { product_id: rental.product_id },
+      data: {
+        stok_sewa: { increment: 1 },
+      },
+    });
+
+    return updated;
   });
 
   return cancelledRental;
@@ -466,10 +484,15 @@ export const cancelRental = async (
 // Get user's rental history
 export const getUserRentals = async (
   userId: string,
-  filters: RentalFilters = {}
+  filters: RentalFilters = {},
 ) => {
-  const { page = 1, limit = 10, status, deposit_status, fulfillment_status } =
-    filters;
+  const {
+    page = 1,
+    limit = 10,
+    status,
+    deposit_status,
+    fulfillment_status,
+  } = filters;
   const skip = (Number(page) - 1) * Number(limit);
   const where: Prisma.RentalTransactionWhereInput = { user_id: userId };
 
@@ -520,10 +543,15 @@ export const getUserRentals = async (
 // Get rentals for user's products (as owner)
 export const getOwnerRentals = async (
   ownerId: string,
-  filters: RentalFilters = {}
+  filters: RentalFilters = {},
 ) => {
-  const { page = 1, limit = 10, status, deposit_status, fulfillment_status } =
-    filters;
+  const {
+    page = 1,
+    limit = 10,
+    status,
+    deposit_status,
+    fulfillment_status,
+  } = filters;
   const skip = (Number(page) - 1) * Number(limit);
 
   const where: Prisma.RentalTransactionWhereInput = {
@@ -579,7 +607,7 @@ export const getOwnerRentals = async (
 // Update rental status (Admin/Owner only)
 export const updateRentalStatus = async (
   id: string,
-  status: TransactionStatus
+  status: TransactionStatus,
 ) => {
   const rental = await prisma.rentalTransaction.findUnique({
     where: { rental_transaction_id: id },
@@ -622,7 +650,7 @@ export const updateRentalStatus = async (
 // Update fulfillment status: diproses / siap_diambil / diantar / sampai (Admin/Owner only)
 export const updateRentalFulfillmentStatus = async (
   id: string,
-  fulfillmentStatus: FulfillmentStatus
+  fulfillmentStatus: FulfillmentStatus,
 ) => {
   const rental = await prisma.rentalTransaction.findUnique({
     where: { rental_transaction_id: id },
@@ -633,7 +661,9 @@ export const updateRentalFulfillmentStatus = async (
   }
 
   if (rental.status !== "confirmed") {
-    throw new BadRequestError("Rental must be confirmed before updating fulfillment status");
+    throw new BadRequestError(
+      "Rental must be confirmed before updating fulfillment status",
+    );
   }
 
   return prisma.$transaction(async (tx) => {
@@ -673,7 +703,7 @@ export const updateRentalFulfillmentStatus = async (
         order_status: fulfillmentStatus,
         rental_transaction_id: id,
       },
-      tx
+      tx,
     );
 
     // Barang sudah di tangan penyewa: ingatkan batas pengembalian
@@ -687,7 +717,7 @@ export const updateRentalFulfillmentStatus = async (
           deadline: rental.tanggal_selesai,
           rental_transaction_id: id,
         },
-        tx
+        tx,
       );
     }
 
@@ -728,7 +758,7 @@ export const markRentalAsPaid = async (id: string) => {
 // Update deposit status (Admin/Owner only)
 export const updateDepositStatus = async (
   id: string,
-  depositStatus: DepositStatus
+  depositStatus: DepositStatus,
 ) => {
   const rental = await prisma.rentalTransaction.findUnique({
     where: { rental_transaction_id: id },

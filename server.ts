@@ -7,6 +7,7 @@ import {
   errorHandler,
   notFoundHandler,
 } from "./src/middlewares/errorHandler.js";
+import { startPaymentExpiryJob } from "./src/jobs/paymentExpiry.job.js";
 
 dotenv.config();
 
@@ -61,4 +62,5 @@ app.use((err: Error, req: Request, res: Response, next: NextFunction) => {
 const PORT = process.env.PORT || 3000;
 app.listen(PORT, () => {
   console.log(`Server is running on port ${PORT}`);
+  startPaymentExpiryJob();
 });

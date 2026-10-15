@@ -290,6 +290,7 @@ enum NotificationType {
   order
   rental_deadline
   payment_deadline
+  payment_expired   // pesanan dibatalkan otomatis karena lewat tenggat pembayaran
 }
 
 enum ComplaintStatus {
