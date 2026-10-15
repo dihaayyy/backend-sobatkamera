@@ -1,5 +1,26 @@
 import { z } from "zod";
 
+// Product Category List
+export const KATEGORI_PRODUK = [
+  "kamera",
+  "action-cam",
+  "drone",
+  "lensa",
+  "tripod",
+  "gimbal",
+  "lighting",
+  "audio",
+  "baterai",
+  "memori",
+  "tas",
+  "lainnya",
+] as const;
+
+// Schema for Product Category
+export const kategoriSchema = z.enum(KATEGORI_PRODUK, {
+  error: () => `Kategori harus salah satu dari: ${KATEGORI_PRODUK.join(", ")}`,
+});
+
 // Schema for creating a product
 export const createProductSchema = z.object({
   nama_kamera: z.string().min(1, "Camera name is required"),
@@ -7,7 +28,7 @@ export const createProductSchema = z.object({
     .string()
     .min(10, "Description must be at least 10 characters")
     .optional(),
-  kategori: z.string().min(1, "Category cannot be empty").optional(),
+  kategori: kategoriSchema.optional(),
   gambar: z.url("Image must be a valid URL").optional(),
   kota: z.string().min(1, "City cannot be empty").optional(),
   stok_sewa: z
@@ -35,7 +56,7 @@ export const updateProductSchema = z.object({
     .string()
     .min(10, "Description must be at least 10 characters")
     .optional(),
-  kategori: z.string().min(1, "Category cannot be empty").optional(),
+  kategori: kategoriSchema.optional(),
   gambar: z.url("Image must be a valid URL").optional(),
   kota: z.string().min(1, "City cannot be empty").optional(),
   stok_sewa: z
@@ -64,7 +85,7 @@ export const productQuerySchema = z.object({
   page: z.string().transform(Number).default(1),
   limit: z.string().transform(Number).default(10),
   search: z.string().optional(),
-  kategori: z.string().optional(),
+  kategori: kategoriSchema.optional(),
   kota: z.string().optional(),
   min_price_sewa: z.string().transform(Number).optional(),
   max_price_sewa: z.string().transform(Number).optional(),

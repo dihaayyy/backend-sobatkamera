@@ -107,7 +107,6 @@ export const getAllProducts = async (
             user_id: true,
             name: true,
             fullname: true,
-            email: true,
           },
         },
         reviews: {
@@ -154,7 +153,6 @@ export const getProductById = async (id: string, viewer?: AuthUser) => {
           user_id: true,
           name: true,
           fullname: true,
-          email: true,
         },
       },
       reviews: {
