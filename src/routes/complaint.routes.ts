@@ -14,12 +14,13 @@ import {
   complaintQuerySchema,
 } from "../models/complaint.model.js";
 import { authenticateToken, isAdmin } from "../middlewares/jwtAuth.js";
+import { complaintLimiter } from "../middlewares/rateLimit.js";
 
 const router = Router();
 
 router.use(authenticateToken);
 
-router.post("/", validate(createComplaintSchema), createComplaintController);
+router.post("/", complaintLimiter, validate(createComplaintSchema), createComplaintController);
 router.get("/my-complaints", validate(complaintQuerySchema, "query"), getUserComplaintsController);
 router.get("/my-products-complaints", validate(complaintQuerySchema, "query"), getOwnerComplaintsController);
 router.get("/:id", getComplaintByIdController);

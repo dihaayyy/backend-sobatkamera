@@ -5,6 +5,7 @@ import type {
   TransactionStatus,
 } from "@prisma/client";
 import prisma from "../config/prisma.js";
+import { getPagination } from "../utils/pagination.js";
 import {
   BadRequestError,
   ForbiddenError,
@@ -49,7 +50,7 @@ export const getAllRentals = async (filters: RentalFilters = {}) => {
     payment_method, // ✅ TAMBAHAN BARU
   } = filters;
 
-  const skip = (Number(page) - 1) * Number(limit);
+  const { currentPage, take, skip } = getPagination(page, limit);
   const where: Prisma.RentalTransactionWhereInput = {};
 
   // Filter by status
@@ -122,7 +123,7 @@ export const getAllRentals = async (filters: RentalFilters = {}) => {
       },
       orderBy: { created_at: "desc" },
       skip,
-      take: Number(limit),
+      take,
     }),
     prisma.rentalTransaction.count({ where }),
   ]);
@@ -131,9 +132,9 @@ export const getAllRentals = async (filters: RentalFilters = {}) => {
     rentals,
     meta: {
       total: totalRentals,
-      page: Number(page),
-      limit: Number(limit),
-      totalPages: Math.ceil(totalRentals / Number(limit)),
+      page: currentPage,
+      limit: take,
+      totalPages: Math.ceil(totalRentals / take),
     },
   };
 };
@@ -493,7 +494,7 @@ export const getUserRentals = async (
     deposit_status,
     fulfillment_status,
   } = filters;
-  const skip = (Number(page) - 1) * Number(limit);
+  const { currentPage, take, skip } = getPagination(page, limit);
   const where: Prisma.RentalTransactionWhereInput = { user_id: userId };
 
   if (status) where.status = status as TransactionStatus;
@@ -524,7 +525,7 @@ export const getUserRentals = async (
       },
       orderBy: { created_at: "desc" },
       skip,
-      take: Number(limit),
+      take,
     }),
     prisma.rentalTransaction.count({ where }),
   ]);
@@ -533,9 +534,9 @@ export const getUserRentals = async (
     rentals,
     meta: {
       total: totalRentals,
-      page: Number(page),
-      limit: Number(limit),
-      totalPages: Math.ceil(totalRentals / Number(limit)),
+      page: currentPage,
+      limit: take,
+      totalPages: Math.ceil(totalRentals / take),
     },
   };
 };
@@ -552,7 +553,7 @@ export const getOwnerRentals = async (
     deposit_status,
     fulfillment_status,
   } = filters;
-  const skip = (Number(page) - 1) * Number(limit);
+  const { currentPage, take, skip } = getPagination(page, limit);
 
   const where: Prisma.RentalTransactionWhereInput = {
     product: {
@@ -588,7 +589,7 @@ export const getOwnerRentals = async (
       },
       orderBy: { created_at: "desc" },
       skip,
-      take: Number(limit),
+      take,
     }),
     prisma.rentalTransaction.count({ where }),
   ]);
@@ -597,9 +598,9 @@ export const getOwnerRentals = async (
     rentals,
     meta: {
       total: totalRentals,
-      page: Number(page),
-      limit: Number(limit),
-      totalPages: Math.ceil(totalRentals / Number(limit)),
+      page: currentPage,
+      limit: take,
+      totalPages: Math.ceil(totalRentals / take),
     },
   };
 };

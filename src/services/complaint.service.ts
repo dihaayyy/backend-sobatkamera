@@ -1,5 +1,6 @@
 import type { ComplaintStatus, Prisma } from "@prisma/client";
 import prisma from "../config/prisma.js";
+import { getPagination } from "../utils/pagination.js";
 import { BadRequestError, ForbiddenError, NotFoundError } from "../errors/AppError.js";
 import type {
   CreateComplaintInput,
@@ -57,7 +58,7 @@ const paginate = async (
   filters: ComplaintFilters
 ) => {
   const { page = 1, limit = 10, status } = filters;
-  const skip = (Number(page) - 1) * Number(limit);
+  const { currentPage, take, skip } = getPagination(page, limit);
   if (status) where.status = status as ComplaintStatus;
 
   const [complaints, total] = await Promise.all([
@@ -66,7 +67,7 @@ const paginate = async (
       include: complaintInclude,
       orderBy: { updated_at: "desc" },
       skip,
-      take: Number(limit),
+      take,
     }),
     prisma.complaint.count({ where }),
   ]);
@@ -75,9 +76,9 @@ const paginate = async (
     complaints,
     meta: {
       total,
-      page: Number(page),
-      limit: Number(limit),
-      totalPages: Math.ceil(total / Number(limit)),
+      page: currentPage,
+      limit: take,
+      totalPages: Math.ceil(total / take),
     },
   };
 };

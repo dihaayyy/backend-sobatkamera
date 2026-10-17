@@ -4,6 +4,7 @@ import type {
   TransactionStatus,
 } from "@prisma/client";
 import prisma from "../config/prisma.js";
+import { getPagination } from "../utils/pagination.js";
 import { BadRequestError, ForbiddenError, NotFoundError } from "../errors/AppError.js";
 import type {
   CreateSaleInput,
@@ -37,7 +38,7 @@ export const getAllSales = async (filters: SaleFilters = {}) => {
     payment_method,
   } = filters;
 
-  const skip = (Number(page) - 1) * Number(limit);
+  const { currentPage, take, skip } = getPagination(page, limit);
   const where: Prisma.SaleTransactionWhereInput = {};
 
   // Filter by status
@@ -97,7 +98,7 @@ export const getAllSales = async (filters: SaleFilters = {}) => {
       },
       orderBy: { created_at: "desc" },
       skip,
-      take: Number(limit),
+      take,
     }),
     prisma.saleTransaction.count({ where }),
   ]);
@@ -106,9 +107,9 @@ export const getAllSales = async (filters: SaleFilters = {}) => {
     sales,
     meta: {
       total: totalSales,
-      page: Number(page),
-      limit: Number(limit),
-      totalPages: Math.ceil(totalSales / Number(limit)),
+      page: currentPage,
+      limit: take,
+      totalPages: Math.ceil(totalSales / take),
     },
   };
 };
@@ -374,7 +375,7 @@ export const getUserSales = async (
   filters: SaleFilters = {}
 ) => {
   const { page = 1, limit = 10, status, fulfillment_status } = filters;
-  const skip = (Number(page) - 1) * Number(limit);
+  const { currentPage, take, skip } = getPagination(page, limit);
   const where: Prisma.SaleTransactionWhereInput = { user_id: userId };
 
   if (status) where.status = status as TransactionStatus;
@@ -404,7 +405,7 @@ export const getUserSales = async (
       },
       orderBy: { created_at: "desc" },
       skip,
-      take: Number(limit),
+      take,
     }),
     prisma.saleTransaction.count({ where }),
   ]);
@@ -413,9 +414,9 @@ export const getUserSales = async (
     sales,
     meta: {
       total: totalSales,
-      page: Number(page),
-      limit: Number(limit),
-      totalPages: Math.ceil(totalSales / Number(limit)),
+      page: currentPage,
+      limit: take,
+      totalPages: Math.ceil(totalSales / take),
     },
   };
 };
@@ -426,7 +427,7 @@ export const getOwnerSales = async (
   filters: SaleFilters = {}
 ) => {
   const { page = 1, limit = 10, status, fulfillment_status } = filters;
-  const skip = (Number(page) - 1) * Number(limit);
+  const { currentPage, take, skip } = getPagination(page, limit);
 
   const where: Prisma.SaleTransactionWhereInput = {
     product: {
@@ -461,7 +462,7 @@ export const getOwnerSales = async (
       },
       orderBy: { created_at: "desc" },
       skip,
-      take: Number(limit),
+      take,
     }),
     prisma.saleTransaction.count({ where }),
   ]);
@@ -470,9 +471,9 @@ export const getOwnerSales = async (
     sales,
     meta: {
       total: totalSales,
-      page: Number(page),
-      limit: Number(limit),
-      totalPages: Math.ceil(totalSales / Number(limit)),
+      page: currentPage,
+      limit: take,
+      totalPages: Math.ceil(totalSales / take),
     },
   };
 };

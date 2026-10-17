@@ -1,5 +1,5 @@
 import type { Response } from "express";
-import { AppError } from "../errors/AppError.js";
+import { AppError, TooManyRequestsError } from "../errors/AppError.js";
 import { response } from "./response.js";
 
 // Kirim error dari service: AppError memakai status & pesannya sendiri,
@@ -10,6 +10,9 @@ export const sendServiceError = (
   fallbackMessage: string
 ) => {
   if (error instanceof AppError) {
+    if (error instanceof TooManyRequestsError && error.retryAfterSeconds) {
+      res.setHeader("Retry-After", String(error.retryAfterSeconds));
+    }
     return response.error(res, error.message, error.statusCode);
   }
   console.error(`${fallbackMessage}:`, error);

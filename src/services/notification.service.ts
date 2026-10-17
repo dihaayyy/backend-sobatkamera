@@ -5,6 +5,7 @@ import type {
   TransactionType,
 } from "@prisma/client";
 import prisma from "../config/prisma.js";
+import { getPagination } from "../utils/pagination.js";
 import { NotFoundError } from "../errors/AppError.js";
 
 export interface NotificationFilters {
@@ -54,7 +55,7 @@ export const getUserNotifications = async (
   filters: NotificationFilters = {}
 ) => {
   const { page = 1, limit = 20, type, category, is_read } = filters;
-  const skip = (Number(page) - 1) * Number(limit);
+  const { currentPage, take, skip } = getPagination(page, limit);
   const where: Prisma.NotificationWhereInput = { user_id: userId };
 
   if (type) {
@@ -83,7 +84,7 @@ export const getUserNotifications = async (
       },
       orderBy: { created_at: "desc" },
       skip,
-      take: Number(limit),
+      take,
     }),
     prisma.notification.count({ where }),
     prisma.notification.count({ where: { user_id: userId, is_read: false } }),
@@ -94,9 +95,9 @@ export const getUserNotifications = async (
     unread_count: unreadCount,
     meta: {
       total,
-      page: Number(page),
-      limit: Number(limit),
-      totalPages: Math.ceil(total / Number(limit)),
+      page: currentPage,
+      limit: take,
+      totalPages: Math.ceil(total / take),
     },
   };
 };

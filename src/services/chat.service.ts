@@ -1,4 +1,5 @@
 import prisma from "../config/prisma.js";
+import { getPagination } from "../utils/pagination.js";
 import { BadRequestError, ForbiddenError, NotFoundError } from "../errors/AppError.js";
 import type { StartConversationInput } from "../models/chat.model.js";
 
@@ -166,7 +167,7 @@ export const getConversationMessages = async (
   const { page = 1, limit = 30 } = filters;
   await getConversationForUser(conversationId, userId);
 
-  const skip = (Number(page) - 1) * Number(limit);
+  const { currentPage, take, skip } = getPagination(page, limit);
   const where = { conversation_id: conversationId };
 
   const [messages, total] = await Promise.all([
@@ -176,7 +177,7 @@ export const getConversationMessages = async (
       // Ambil yang terbaru dulu untuk paginasi, lalu dibalik agar urut kronologis
       orderBy: { created_at: "desc" },
       skip,
-      take: Number(limit),
+      take,
     }),
     prisma.message.count({ where }),
     prisma.message.updateMany({
@@ -189,9 +190,9 @@ export const getConversationMessages = async (
     messages: messages.reverse(),
     meta: {
       total,
-      page: Number(page),
-      limit: Number(limit),
-      totalPages: Math.ceil(total / Number(limit)),
+      page: currentPage,
+      limit: take,
+      totalPages: Math.ceil(total / take),
     },
   };
 };

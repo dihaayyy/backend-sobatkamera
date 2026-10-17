@@ -1,5 +1,6 @@
 import type { Prisma } from "@prisma/client";
 import prisma from "../config/prisma.js";
+import { getPagination } from "../utils/pagination.js";
 import { BadRequestError, ForbiddenError, NotFoundError } from "../errors/AppError.js";
 import type {
   CreateReviewInput,
@@ -28,7 +29,7 @@ export const getAllReviews = async (filters: ReviewFilters = {}) => {
     sort_by = "newest",
   } = filters;
 
-  const skip = (Number(page) - 1) * Number(limit);
+  const { currentPage, take, skip } = getPagination(page, limit);
   const where: Prisma.ReviewWhereInput = {};
 
   // Filter by product
@@ -92,7 +93,7 @@ export const getAllReviews = async (filters: ReviewFilters = {}) => {
       },
       orderBy,
       skip,
-      take: Number(limit),
+      take,
     }),
     prisma.review.count({ where }),
   ]);
@@ -101,9 +102,9 @@ export const getAllReviews = async (filters: ReviewFilters = {}) => {
     reviews,
     meta: {
       total: totalReviews,
-      page: Number(page),
-      limit: Number(limit),
-      totalPages: Math.ceil(totalReviews / Number(limit)),
+      page: currentPage,
+      limit: take,
+      totalPages: Math.ceil(totalReviews / take),
     },
   };
 };
@@ -121,7 +122,7 @@ export const getProductReviews = async (
     sort_by = "newest",
   } = filters;
 
-  const skip = (Number(page) - 1) * Number(limit);
+  const { currentPage, take, skip } = getPagination(page, limit);
   const where: Prisma.ReviewWhereInput = { product_id: productId };
 
   // Filter by rating range
@@ -162,7 +163,7 @@ export const getProductReviews = async (
       },
       orderBy,
       skip,
-      take: Number(limit),
+      take,
     }),
     prisma.review.count({ where }),
     prisma.review.aggregate({
@@ -176,9 +177,9 @@ export const getProductReviews = async (
     reviews,
     meta: {
       total: totalReviews,
-      page: Number(page),
-      limit: Number(limit),
-      totalPages: Math.ceil(totalReviews / Number(limit)),
+      page: currentPage,
+      limit: take,
+      totalPages: Math.ceil(totalReviews / take),
     },
     statistics: {
       average_rating: averageRating._avg.rating
@@ -394,7 +395,7 @@ export const getUserReviews = async (
   filters: ReviewFilters = {}
 ) => {
   const { page = 1, limit = 10, sort_by = "newest" } = filters;
-  const skip = (Number(page) - 1) * Number(limit);
+  const { currentPage, take, skip } = getPagination(page, limit);
   const where: Prisma.ReviewWhereInput = { user_id: userId };
 
   // Determine sorting
@@ -433,7 +434,7 @@ export const getUserReviews = async (
       },
       orderBy,
       skip,
-      take: Number(limit),
+      take,
     }),
     prisma.review.count({ where }),
   ]);
@@ -442,9 +443,9 @@ export const getUserReviews = async (
     reviews,
     meta: {
       total: totalReviews,
-      page: Number(page),
-      limit: Number(limit),
-      totalPages: Math.ceil(totalReviews / Number(limit)),
+      page: currentPage,
+      limit: take,
+      totalPages: Math.ceil(totalReviews / take),
     },
   };
 };
@@ -534,7 +535,7 @@ export const getOwnerProductReviews = async (
   filters: ReviewFilters = {}
 ) => {
   const { page = 1, limit = 10, sort_by = "newest" } = filters;
-  const skip = (Number(page) - 1) * Number(limit);
+  const { currentPage, take, skip } = getPagination(page, limit);
 
   const where: Prisma.ReviewWhereInput = {
     product: {
@@ -578,7 +579,7 @@ export const getOwnerProductReviews = async (
       },
       orderBy,
       skip,
-      take: Number(limit),
+      take,
     }),
     prisma.review.count({ where }),
   ]);
@@ -587,9 +588,9 @@ export const getOwnerProductReviews = async (
     reviews,
     meta: {
       total: totalReviews,
-      page: Number(page),
-      limit: Number(limit),
-      totalPages: Math.ceil(totalReviews / Number(limit)),
+      page: currentPage,
+      limit: take,
+      totalPages: Math.ceil(totalReviews / take),
     },
   };
 };

@@ -21,6 +21,12 @@ export const kategoriSchema = z.enum(KATEGORI_PRODUK, {
   error: () => `Kategori harus salah satu dari: ${KATEGORI_PRODUK.join(", ")}`,
 });
 
+// Gambar hanya boleh https://: mencegah mixed content dan skema berbahaya (javascript:, data:, http:)
+const gambarSchema = z.url({
+  protocol: /^https$/,
+  error: "Image must be a valid https:// URL",
+});
+
 // Schema for creating a product
 export const createProductSchema = z.object({
   nama_kamera: z.string().min(1, "Camera name is required"),
@@ -29,7 +35,7 @@ export const createProductSchema = z.object({
     .min(10, "Description must be at least 10 characters")
     .optional(),
   kategori: kategoriSchema.optional(),
-  gambar: z.url("Image must be a valid URL").optional(),
+  gambar: gambarSchema.optional(),
   kota: z.string().min(1, "City cannot be empty").optional(),
   stok_sewa: z
     .number()
@@ -57,7 +63,7 @@ export const updateProductSchema = z.object({
     .min(10, "Description must be at least 10 characters")
     .optional(),
   kategori: kategoriSchema.optional(),
-  gambar: z.url("Image must be a valid URL").optional(),
+  gambar: gambarSchema.optional(),
   kota: z.string().min(1, "City cannot be empty").optional(),
   stok_sewa: z
     .number()

@@ -1,4 +1,5 @@
 import prisma from "../config/prisma.js";
+import { getPagination } from "../utils/pagination.js";
 import { NotFoundError } from "../errors/AppError.js";
 
 const wishlistInclude = {
@@ -31,7 +32,7 @@ export const getWishlist = async (
   filters: { page?: number | string; limit?: number | string } = {}
 ) => {
   const { page = 1, limit = 20 } = filters;
-  const skip = (Number(page) - 1) * Number(limit);
+  const { currentPage, take, skip } = getPagination(page, limit);
   const where = { user_id: userId };
 
   const [items, total] = await Promise.all([
@@ -40,7 +41,7 @@ export const getWishlist = async (
       include: wishlistInclude,
       orderBy: { created_at: "desc" },
       skip,
-      take: Number(limit),
+      take,
     }),
     prisma.wishlistItem.count({ where }),
   ]);
@@ -49,9 +50,9 @@ export const getWishlist = async (
     items,
     meta: {
       total,
-      page: Number(page),
-      limit: Number(limit),
-      totalPages: Math.ceil(total / Number(limit)),
+      page: currentPage,
+      limit: take,
+      totalPages: Math.ceil(total / take),
     },
   };
 };

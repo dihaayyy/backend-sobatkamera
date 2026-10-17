@@ -1,5 +1,6 @@
 import type { Prisma, ProductVerificationStatus } from "@prisma/client";
 import prisma from "../config/prisma.js";
+import { getPagination } from "../utils/pagination.js";
 import { ForbiddenError, NotFoundError } from "../errors/AppError.js";
 import type { AuthUser } from "../types/express.js";
 
@@ -50,7 +51,7 @@ export const getAllProducts = async (
     owner_id,
   } = filters;
 
-  const skip = (Number(page) - 1) * Number(limit);
+  const { currentPage, take, skip } = getPagination(page, limit);
   const where: Prisma.ProductWhereInput = {};
 
   // Search by camera name or description
@@ -127,7 +128,7 @@ export const getAllProducts = async (
       },
       orderBy: { created_at: "desc" },
       skip,
-      take: Number(limit),
+      take,
     }),
     prisma.product.count({ where }),
   ]);
@@ -136,9 +137,9 @@ export const getAllProducts = async (
     products,
     meta: {
       total: totalProducts,
-      page: Number(page),
-      limit: Number(limit),
-      totalPages: Math.ceil(totalProducts / Number(limit)),
+      page: currentPage,
+      limit: take,
+      totalPages: Math.ceil(totalProducts / take),
     },
   };
 };
@@ -309,7 +310,7 @@ export const getProductsByOwner = async (
   filters: ProductFilters = {}
 ) => {
   const { page = 1, limit = 10, status } = filters;
-  const skip = (Number(page) - 1) * Number(limit);
+  const { currentPage, take, skip } = getPagination(page, limit);
   const where: Prisma.ProductWhereInput = { owner_id: ownerId };
 
   if (status) {
@@ -328,7 +329,7 @@ export const getProductsByOwner = async (
       },
       orderBy: { created_at: "desc" },
       skip,
-      take: Number(limit),
+      take,
     }),
     prisma.product.count({ where }),
   ]);
@@ -337,9 +338,9 @@ export const getProductsByOwner = async (
     products,
     meta: {
       total: totalProducts,
-      page: Number(page),
-      limit: Number(limit),
-      totalPages: Math.ceil(totalProducts / Number(limit)),
+      page: currentPage,
+      limit: take,
+      totalPages: Math.ceil(totalProducts / take),
     },
   };
 };

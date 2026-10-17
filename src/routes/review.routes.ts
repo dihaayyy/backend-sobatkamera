@@ -17,6 +17,7 @@ import {
   validateProductReviews
 } from "../middlewares/review.js";
 import { authenticateToken, isAdmin } from "../middlewares/jwtAuth.js";
+import { reviewLimiter } from "../middlewares/rateLimit.js";
 
 const router = Router();
 
@@ -24,7 +25,7 @@ const router = Router();
 router.get("/product/:product_id", validateProductReviews, getProductReviewsController);
 
 // Protected routes (require authentication)
-router.post("/", authenticateToken, validateCreateReview, createReviewController);
+router.post("/", authenticateToken, reviewLimiter, validateCreateReview, createReviewController);
 router.get("/my-reviews", authenticateToken, getUserReviewsController);
 router.get("/my-products-reviews", authenticateToken, getOwnerProductReviewsController);
 router.get("/pending", authenticateToken, getPendingReviewsController);

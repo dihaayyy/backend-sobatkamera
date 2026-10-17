@@ -13,15 +13,19 @@ import {
   messageQuerySchema,
 } from "../models/chat.model.js";
 import { authenticateToken } from "../middlewares/jwtAuth.js";
+import {
+  chatMessageLimiter,
+  startConversationLimiter,
+} from "../middlewares/rateLimit.js";
 
 const router = Router();
 
 router.use(authenticateToken);
 
 router.get("/", getConversationsController);
-router.post("/", validate(startConversationSchema), startConversationController);
+router.post("/", startConversationLimiter, validate(startConversationSchema), startConversationController);
 router.get("/:id/messages", validate(messageQuerySchema, "query"), getMessagesController);
-router.post("/:id/messages", validate(sendMessageSchema), sendMessageController);
+router.post("/:id/messages", chatMessageLimiter, validate(sendMessageSchema), sendMessageController);
 router.put("/:id/read", markConversationAsReadController);
 
 export default router;
