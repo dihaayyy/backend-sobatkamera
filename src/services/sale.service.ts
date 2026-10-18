@@ -12,6 +12,10 @@ import type {
 } from "../models/sale.model.js";
 import { getPaymentDeadline } from "../utils/payment.js";
 import {
+  cancelPaymentExpiry,
+  schedulePaymentExpiry,
+} from "../queues/producers.js";
+import {
   createNotification,
   resolvePaymentNotifications,
 } from "./notification.service.js";
@@ -241,6 +245,9 @@ export const createSale = async (saleData: CreateSaleInput, userId: string) => {
 
     return sale;
   });
+
+  // Dijadwalkan setelah transaksi database ter-commit
+  await schedulePaymentExpiry("sale", result.sale_transaction_id, paymentDeadline);
 
   return result;
 };
@@ -557,7 +564,7 @@ export const markSaleAsPaid = async (id: string) => {
     throw new BadRequestError("Sale is already paid");
   }
 
-  return prisma.$transaction(async (tx) => {
+  const paidSale = await prisma.$transaction(async (tx) => {
     const updatedSale = await tx.saleTransaction.update({
       where: { sale_transaction_id: id },
       data: { paid_at: new Date() },
@@ -567,6 +574,10 @@ export const markSaleAsPaid = async (id: string) => {
 
     return updatedSale;
   });
+
+  await cancelPaymentExpiry("sale", id);
+
+  return paidSale;
 };
 
 // Update sale status (Admin/Owner only)

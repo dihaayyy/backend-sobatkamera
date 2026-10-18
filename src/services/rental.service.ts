@@ -17,6 +17,12 @@ import type {
 } from "../models/rental.model.js";
 import { getPaymentDeadline } from "../utils/payment.js";
 import {
+  cancelPaymentExpiry,
+  rescheduleRentalReminder,
+  schedulePaymentExpiry,
+  scheduleRentalReminder,
+} from "../queues/producers.js";
+import {
   createNotification,
   resolvePaymentNotifications,
 } from "./notification.service.js";
@@ -309,6 +315,10 @@ export const createRental = async (
     return rental;
   });
 
+  // Dijadwalkan setelah transaksi database ter-commit
+  await schedulePaymentExpiry("rental", result.rental_transaction_id, paymentDeadline);
+  await scheduleRentalReminder(result.rental_transaction_id, result.tanggal_selesai);
+
   return result;
 };
 
@@ -401,6 +411,13 @@ export const updateRental = async (
       },
     },
   });
+
+  // Pengingat H-1 mengikuti tanggal selesai terbaru / dijadwalkan saat dikonfirmasi
+  if (tanggal_selesai) {
+    await rescheduleRentalReminder(id, updatedRental.tanggal_selesai);
+  } else if (status === "confirmed") {
+    await scheduleRentalReminder(id, updatedRental.tanggal_selesai);
+  }
 
   return updatedRental;
 };
@@ -645,6 +662,11 @@ export const updateRentalStatus = async (
     },
   });
 
+  // Sewa baru dikonfirmasi: pastikan pengingat H-1 terjadwal
+  if (status === "confirmed") {
+    await scheduleRentalReminder(id, updatedRental.tanggal_selesai);
+  }
+
   return updatedRental;
 };
 
@@ -744,7 +766,7 @@ export const markRentalAsPaid = async (id: string) => {
     throw new BadRequestError("Rental is already paid");
   }
 
-  return prisma.$transaction(async (tx) => {
+  const paidRental = await prisma.$transaction(async (tx) => {
     const updatedRental = await tx.rentalTransaction.update({
       where: { rental_transaction_id: id },
       data: { paid_at: new Date() },
@@ -754,6 +776,10 @@ export const markRentalAsPaid = async (id: string) => {
 
     return updatedRental;
   });
+
+  await cancelPaymentExpiry("rental", id);
+
+  return paidRental;
 };
 
 // Update deposit status (Admin/Owner only)

@@ -12,6 +12,72 @@ const transporter = nodemailer.createTransport({
   },
 });
 
+// MAIL_DRY_RUN=true: email hanya ditulis ke log (untuk development/pengujian)
+const isDryRun = () => process.env.MAIL_DRY_RUN === "true";
+
+type MailOptions = Parameters<typeof transporter.sendMail>[0];
+
+const deliver = async (mailOptions: MailOptions) => {
+  if (isDryRun()) {
+    console.log(`[mail:dry-run] to=${mailOptions.to} subject="${mailOptions.subject}"`);
+    return { messageId: "dry-run" };
+  }
+  return transporter.sendMail(mailOptions);
+};
+
+const sender = () => ({
+  name: "SobatKamera Team",
+  address: process.env.EMAIL_USER as string,
+});
+
+// Teks dari pengguna (mis. nama produk) wajib di-escape sebelum masuk HTML email
+export const escapeHtml = (value: string) =>
+  value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+
+export type NotificationEmailContent = {
+  subject: string;
+  heading: string;
+  paragraphs: string[]; // teks biasa, akan di-escape
+  cta?: { label: string; url: string };
+};
+
+// Email notifikasi sederhana (status pesanan, tenggat, pembatalan)
+export const sendNotificationEmail = async (
+  userEmail: string,
+  { subject, heading, paragraphs, cta }: NotificationEmailContent
+) => {
+  const body = paragraphs.map((text) => `<p>${escapeHtml(text)}</p>`).join("");
+  const button = cta
+    ? `<p><a href="${escapeHtml(cta.url)}" style="display:inline-block;padding:12px 24px;background:#111;color:#fff;text-decoration:none;border-radius:6px">${escapeHtml(cta.label)}</a></p>`
+    : "";
+
+  const info = await deliver({
+    from: sender(),
+    to: userEmail,
+    subject,
+    html: `
+      <div style="font-family:Arial,sans-serif;line-height:1.6;color:#333;max-width:600px;margin:0 auto;padding:20px">
+        <div style="background:#111;color:#fff;padding:20px 30px;border-radius:10px 10px 0 0">
+          <strong>📸 SobatKamera</strong>
+        </div>
+        <div style="background:#f9f9f9;padding:30px;border-radius:0 0 10px 10px">
+          <h2 style="margin-top:0">${escapeHtml(heading)}</h2>
+          ${body}
+          ${button}
+          <p style="color:#6c757d;font-size:13px">Email ini dikirim otomatis, mohon tidak membalas.</p>
+        </div>
+      </div>
+    `,
+    text: [heading, "", ...paragraphs, cta ? `\n${cta.label}: ${cta.url}` : ""].join("\n"),
+  });
+  return { success: true, messageId: info.messageId };
+};
+
 // Function to send OTP verification email
 export const sendOTPEmail = async (
   userEmail: string,
@@ -164,7 +230,7 @@ export const sendOTPEmail = async (
       `,
     };
 
-    const info = await transporter.sendMail(mailOptions);
+    const info = await deliver(mailOptions);
     console.log("OTP Email sent successfully:", info.messageId);
     return { success: true, messageId: info.messageId };
   } catch (error) {

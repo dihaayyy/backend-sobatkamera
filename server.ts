@@ -8,7 +8,6 @@ import {
   errorHandler,
   notFoundHandler,
 } from "./src/middlewares/errorHandler.js";
-import { startPaymentExpiryJob } from "./src/jobs/paymentExpiry.job.js";
 import {
   BODY_LIMIT,
   corsOptions,
@@ -16,6 +15,8 @@ import {
 } from "./src/config/security.js";
 import { closeRedis, getRedisStatus } from "./src/config/redis.js";
 import { globalLimiter } from "./src/middlewares/rateLimit.js";
+import { closeQueues } from "./src/queues/queues.js";
+import { warnIfNoWorkers } from "./src/queues/producers.js";
 
 const app = express();
 
@@ -58,13 +59,16 @@ app.use(notFoundHandler);
 const PORT = process.env.PORT || 3000;
 const server = app.listen(PORT, () => {
   console.log(`Server is running on port ${PORT}`);
-  startPaymentExpiryJob();
+  // Job antrean (email, pembatalan otomatis, pengingat) diproses oleh `npm run worker`.
+  // Beri waktu Redis tersambung sebelum mengecek apakah worker sudah jalan.
+  setTimeout(() => void warnIfNoWorkers(), 5_000).unref();
 });
 
-// Berhenti dengan rapi: tolak koneksi baru, lalu tutup koneksi Redis
+// Berhenti dengan rapi: tolak koneksi baru, lalu tutup antrean & koneksi Redis
 const shutdown = (signal: string) => {
   console.log(`${signal} received, shutting down...`);
   server.close(async () => {
+    await closeQueues();
     await closeRedis();
     process.exit(0);
   });

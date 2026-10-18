@@ -7,6 +7,7 @@ import type {
 import prisma from "../config/prisma.js";
 import { getPagination } from "../utils/pagination.js";
 import { NotFoundError } from "../errors/AppError.js";
+import { enqueueNotificationEmail } from "../queues/producers.js";
 
 export interface NotificationFilters {
   page?: number | string;
@@ -31,11 +32,15 @@ export interface CreateNotificationInput {
 const DEADLINE_TYPES: NotificationType[] = ["rental_deadline", "payment_deadline"];
 
 // Create a notification (dipanggil dari service lain, bisa di dalam $transaction)
-export const createNotification = (
+// lalu email-nya di queue. Antrean tidak ditunggu agar transaksi database tetap singkat;
+// worker mencoba ulang kalau transaksinya belum ter-commit saat job diambil.
+export const createNotification = async (
   data: CreateNotificationInput,
   tx: Prisma.TransactionClient = prisma
 ) => {
-  return tx.notification.create({ data });
+  const notification = await tx.notification.create({ data });
+  void enqueueNotificationEmail(notification.notification_id);
+  return notification;
 };
 
 // Mark payment deadline notifications of a transaction as read (setelah dibayar)

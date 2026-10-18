@@ -6,9 +6,11 @@
   "scripts": {
     "test": "echo \"Error: no test specified\" && exit 1",
     "dev": "tsx watch server.ts",
+    "worker": "tsx watch worker.ts",
     "build": "tsc",
     "typecheck": "tsc --noEmit",
     "start": "node dist/server.js",
+    "start:worker": "node dist/worker.js",
     "seed": "tsx prisma/seed.ts",
     "postinstall": "prisma generate"
   },

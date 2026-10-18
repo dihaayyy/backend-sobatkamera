@@ -3,7 +3,8 @@ import { isProduction } from "./security.js";
 
 // Lokal: Memurai/Redis di localhost. Production: isi REDIS_URL (mis. rediss://... dari Upstash).
 const DEFAULT_DEV_URL = "redis://localhost:6379";
-const redisUrl = process.env.REDIS_URL || (isProduction ? undefined : DEFAULT_DEV_URL);
+// Dipakai juga oleh BullMQ (src/queues/connection.ts) dengan koneksi terpisah
+export const redisUrl = process.env.REDIS_URL || (isProduction ? undefined : DEFAULT_DEV_URL);
 
 // Perilaku saat Redis mati:
 // - Perintah langsung gagal (tidak antre & tidak menggantung request), karena

@@ -1,6 +1,6 @@
 import { createHash, randomInt, timingSafeEqual } from "node:crypto";
-import { sendOTPEmail } from "../config/mailer.js";
 import { isRedisReady, redis } from "../config/redis.js";
+import { enqueueOtpEmail } from "../queues/producers.js";
 import {
   ServiceUnavailableError,
   TooManyRequestsError,
@@ -62,9 +62,10 @@ export const createOtp = async (email: string) => {
     .exec();
 
   try {
-    await sendOTPEmail(email, "", otp);
+    // Dikirim oleh worker dengan percobaan ulang otomatis
+    await enqueueOtpEmail(email, otp);
   } catch (error) {
-    // Email gagal terkirim: buang kode & jeda supaya pengguna bisa langsung coba lagi
+    // Gagal masuk antrean: buang kode & jeda supaya pengguna bisa langsung coba lagi
     await client.del(codeKey(email), cooldownKey(email));
     throw error;
   }
