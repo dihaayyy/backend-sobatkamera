@@ -1,7 +1,9 @@
 import type { Prisma } from "@prisma/client";
 import prisma from "../config/prisma.js";
 import { getPagination } from "../utils/pagination.js";
-import { BadRequestError, ForbiddenError, NotFoundError } from "../errors/AppError.js";
+import { BadRequestError, NotFoundError } from "../errors/AppError.js";
+import { assertAccess, isSelfOrAdmin } from "../utils/access.js";
+import { invalidateProductCache } from "./productCache.service.js";
 import type {
   CreateReviewInput,
   UpdateReviewInput,
@@ -306,6 +308,8 @@ export const createReview = async (
     },
   });
 
+  await invalidateProductCache(); // ulasan tampil di daftar & detail produk
+
   return review;
 };
 
@@ -327,9 +331,10 @@ export const updateReview = async (
   }
 
   // Check authorization (only review owner or admin can update)
-  if (review.user_id !== userId && userRole !== "ADMIN") {
-    throw new ForbiddenError("Unauthorized to update this review");
-  }
+  assertAccess(
+    isSelfOrAdmin({ userId, role: userRole }, review.user_id),
+    "Unauthorized to update this review"
+  );
 
   const updatedReview = await prisma.review.update({
     where: { review_id: id },
@@ -358,6 +363,8 @@ export const updateReview = async (
     },
   });
 
+  await invalidateProductCache(); // ulasan tampil di daftar & detail produk
+
   return updatedReview;
 };
 
@@ -378,13 +385,16 @@ export const deleteReview = async (
   }
 
   // Check authorization (only review owner or admin can delete)
-  if (review.user_id !== userId && userRole !== "ADMIN") {
-    throw new ForbiddenError("Unauthorized to delete this review");
-  }
+  assertAccess(
+    isSelfOrAdmin({ userId, role: userRole }, review.user_id),
+    "Unauthorized to delete this review"
+  );
 
   await prisma.review.delete({
     where: { review_id: id },
   });
+
+  await invalidateProductCache(); // ulasan tampil di daftar & detail produk
 
   return true;
 };

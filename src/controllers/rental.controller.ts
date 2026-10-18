@@ -16,6 +16,18 @@ import {
 import { response } from "../utils/response.js";
 import { sendServiceError } from "../utils/serviceError.js";
 import type { UpdateRentalInput } from "../models/rental.model.js";
+import {
+  assertAccess,
+  canAccessTransaction,
+  canManageTransaction,
+  type Actor,
+} from "../utils/access.js";
+
+// Hanya pemilik produk atau admin yang boleh memproses sewa (404 kalau tidak ada)
+const assertCanManageRental = async (id: string, actor: Actor, message: string) => {
+  const rental = await getRentalById(id);
+  assertAccess(canManageTransaction(actor, rental), message);
+};
 
 // GET: Get all rental transactions with filtering and pagination (Admin only)
 export const getAllRentalsController = async (req: Request, res: Response) => {
@@ -50,19 +62,14 @@ export const getAllRentalsController = async (req: Request, res: Response) => {
 export const getRentalByIdController = async (req: Request<{ id: string }>, res: Response) => {
   try {
     const { id } = req.params;
-    const userId = req.user!.userId;
-    const userRole = req.user!.role;
 
     const rental = await getRentalById(id);
 
-    // Check authorization (renter, product owner, or admin can view)
-    const isRenter = rental.user_id === userId;
-    const isProductOwner = rental.product.owner_id === userId;
-    const isAdmin = userRole === "ADMIN";
-
-    if (!isRenter && !isProductOwner && !isAdmin) {
-      return response.error(res, "Unauthorized to view this rental", 403);
-    }
+    // Renter, product owner, or admin can view
+    assertAccess(
+      canAccessTransaction(req.user!, rental),
+      "Unauthorized to view this rental"
+    );
 
     return response.success(
       res,
@@ -121,8 +128,6 @@ export const updateRentalController = async (req: Request<{ id: string }>, res: 
       "tanggal_mulai",
       "tanggal_selesai",
       "deposit_amount",
-      "status",
-      "deposit_status",
       "payment_method",
     ] as const;
 
@@ -222,17 +227,8 @@ export const updateRentalStatusController = async (req: Request<{ id: string }>,
   try {
     const { id } = req.params;
     const { status } = req.body;
-    const userId = req.user!.userId;
-    const userRole = req.user!.role;
 
-    // Check if user is admin or product owner
-    const rental = await getRentalById(id);
-    const isProductOwner = rental.product.owner_id === userId;
-    const isAdmin = userRole === "ADMIN";
-
-    if (!isProductOwner && !isAdmin) {
-      return response.error(res, "Unauthorized to update rental status", 403);
-    }
+    await assertCanManageRental(id, req.user!, "Unauthorized to update rental status");
 
     const updatedRental = await updateRentalStatus(id, status);
 
@@ -251,17 +247,8 @@ export const updateRentalFulfillmentStatusController = async (req: Request<{ id:
   try {
     const { id } = req.params;
     const { fulfillment_status } = req.body;
-    const userId = req.user!.userId;
-    const userRole = req.user!.role;
 
-    // Check if user is admin or product owner
-    const rental = await getRentalById(id);
-    const isProductOwner = rental.product.owner_id === userId;
-    const isAdmin = userRole === "ADMIN";
-
-    if (!isProductOwner && !isAdmin) {
-      return response.error(res, "Unauthorized to update fulfillment status", 403);
-    }
+    await assertCanManageRental(id, req.user!, "Unauthorized to update fulfillment status");
 
     const updatedRental = await updateRentalFulfillmentStatus(id, fulfillment_status);
 
@@ -279,17 +266,8 @@ export const updateRentalFulfillmentStatusController = async (req: Request<{ id:
 export const markRentalAsPaidController = async (req: Request<{ id: string }>, res: Response) => {
   try {
     const { id } = req.params;
-    const userId = req.user!.userId;
-    const userRole = req.user!.role;
 
-    // Check if user is admin or product owner
-    const rental = await getRentalById(id);
-    const isProductOwner = rental.product.owner_id === userId;
-    const isAdmin = userRole === "ADMIN";
-
-    if (!isProductOwner && !isAdmin) {
-      return response.error(res, "Unauthorized to confirm payment", 403);
-    }
+    await assertCanManageRental(id, req.user!, "Unauthorized to confirm payment");
 
     const updatedRental = await markRentalAsPaid(id);
 
@@ -304,17 +282,8 @@ export const updateDepositStatusController = async (req: Request<{ id: string }>
   try {
     const { id } = req.params;
     const { deposit_status } = req.body;
-    const userId = req.user!.userId;
-    const userRole = req.user!.role;
 
-    // Check if user is admin or product owner
-    const rental = await getRentalById(id);
-    const isProductOwner = rental.product.owner_id === userId;
-    const isAdmin = userRole === "ADMIN";
-
-    if (!isProductOwner && !isAdmin) {
-      return response.error(res, "Unauthorized to update deposit status", 403);
-    }
+    await assertCanManageRental(id, req.user!, "Unauthorized to update deposit status");
 
     const updatedRental = await updateDepositStatus(id, deposit_status);
 

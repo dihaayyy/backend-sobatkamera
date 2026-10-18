@@ -7,11 +7,11 @@ export const createSaleSchema = z.object({
   shipping_address: z.string().min(10, "Shipping address must be at least 10 characters").optional()
 });
 
-// Schema for updating sale transaction
+// Schema for updating sale transaction (oleh pembeli).
+// status sengaja tidak ada: diubah lewat PUT /:id/status oleh pemilik/admin.
 export const updateSaleSchema = z.object({
   payment_method: z.string().min(1, "Payment method is required").optional(),
-  shipping_address: z.string().min(10, "Shipping address must be at least 10 characters").optional(),
-  status: z.enum(["pending", "confirmed", "completed", "cancelled"]).optional()
+  shipping_address: z.string().min(10, "Shipping address must be at least 10 characters").optional()
 });
 
 // Schema for sale query parameters

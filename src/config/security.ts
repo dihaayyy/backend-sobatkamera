@@ -28,6 +28,9 @@ export const corsOptions: CorsOptions = {
   },
   methods: ["GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"],
   allowedHeaders: ["Content-Type", "Authorization"],
+  // Browser mengingat hasil preflight (OPTIONS) selama 10 menit, jadi tidak perlu
+  // preflight sebelum setiap request. Chrome membatasi maksimal 2 jam.
+  maxAge: 600,
 };
 
 // Batas ukuran body JSON/form. API hanya menerima JSON kecil (gambar berupa URL).

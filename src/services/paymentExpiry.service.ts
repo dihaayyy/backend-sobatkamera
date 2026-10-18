@@ -4,6 +4,7 @@ import {
   resolvePaymentNotifications,
   type CreateNotificationInput,
 } from "./notification.service.js";
+import { invalidateProductCache } from "./productCache.service.js";
 
 // Transaksi yang masih menunggu konfirmasi, belum dibayar, dan tenggatnya sudah lewat.
 // Transaksi "confirmed" tidak disentuh karena pemilik sudah menerima pesanannya.
@@ -108,7 +109,9 @@ export const expireRentalById = async (id: string, now = new Date()) => {
     select: rentalSelect,
   });
   if (!rental) return false;
-  return expireRental({ ...rental, id: rental.rental_transaction_id }, now);
+  const expired = await expireRental({ ...rental, id: rental.rental_transaction_id }, now);
+  if (expired) await invalidateProductCache(); // stok dikembalikan
+  return expired;
 };
 
 export const expireSaleById = async (id: string, now = new Date()) => {
@@ -117,7 +120,9 @@ export const expireSaleById = async (id: string, now = new Date()) => {
     select: saleSelect,
   });
   if (!sale) return false;
-  return expireSale({ ...sale, id: sale.sale_transaction_id }, now);
+  const expired = await expireSale({ ...sale, id: sale.sale_transaction_id }, now);
+  if (expired) await invalidateProductCache(); // stok dikembalikan
+  return expired;
 };
 
 // ---- Dipanggil sweep berkala (pengaman kalau ada job yang terlewat) ----
@@ -160,6 +165,10 @@ export const expireOverduePayments = async (now = new Date()) => {
       now
     ),
   ]);
+
+  if (expiredRentals > 0 || expiredSales > 0) {
+    await invalidateProductCache(); // stok dikembalikan
+  }
 
   return { rentals: expiredRentals, sales: expiredSales };
 };

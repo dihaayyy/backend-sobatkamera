@@ -1,15 +1,16 @@
 import type { Request, Response } from "express";
-import prisma from "../config/prisma.js";
-import bcrypt from "bcrypt";
 import {
   createOtp,
   verifyOtp as verifyOtpService,
 } from "../services/otp.service.js";
 import {
   loginUser,
+  logoutAllDevices,
+  logoutUser,
   registerUser,
   verifyUserOtp,
 } from "../services/auth.service.js";
+import { getBearerToken } from "../middlewares/jwtAuth.js";
 import { response } from "../utils/response.js";
 import { sendServiceError } from "../utils/serviceError.js";
 
@@ -100,5 +101,27 @@ export const login = async (req: Request, res: Response) => {
     return response.success(res, result, "Login Successful");
   } catch (error) {
     return sendServiceError(res, error, "Failed to login");
+  }
+};
+
+// Logout: token yang dipakai request ini tidak bisa dipakai lagi
+export const logout = async (req: Request, res: Response) => {
+  try {
+    await logoutUser(getBearerToken(req)!); // sudah dicek authenticateToken
+
+    return response.success(res, null, "Logout successful");
+  } catch (error) {
+    return sendServiceError(res, error, "Failed to logout");
+  }
+};
+
+// Logout dari semua perangkat
+export const logoutAll = async (req: Request, res: Response) => {
+  try {
+    await logoutAllDevices(req.user!.userId);
+
+    return response.success(res, null, "Logged out from all devices");
+  } catch (error) {
+    return sendServiceError(res, error, "Failed to logout from all devices");
   }
 };

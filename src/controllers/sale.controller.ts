@@ -15,6 +15,18 @@ import {
 import { response } from "../utils/response.js";
 import { sendServiceError } from "../utils/serviceError.js";
 import type { UpdateSaleInput } from "../models/sale.model.js";
+import {
+  assertAccess,
+  canAccessTransaction,
+  canManageTransaction,
+  type Actor,
+} from "../utils/access.js";
+
+// Hanya pemilik produk atau admin yang boleh memproses penjualan (404 kalau tidak ada)
+const assertCanManageSale = async (id: string, actor: Actor, message: string) => {
+  const sale = await getSaleById(id);
+  assertAccess(canManageTransaction(actor, sale), message);
+};
 
 // GET: Get all sale transactions with filtering and pagination (Admin only)
 export const getAllSalesController = async (req: Request, res: Response) => {
@@ -42,20 +54,12 @@ export const getAllSalesController = async (req: Request, res: Response) => {
 export const getSaleByIdController = async (req: Request<{ id: string }>, res: Response) => {
   try {
     const { id } = req.params;
-    const userId = req.user!.userId;
-    const userRole = req.user!.role;
-    
-    const sale = await getSaleById(id);
-    
-    // Check authorization (buyer, product owner, or admin can view)
-    const isBuyer = sale.user_id === userId;
-    const isProductOwner = sale.product.owner_id === userId;
-    const isAdmin = userRole === "ADMIN";
 
-    if (!isBuyer && !isProductOwner && !isAdmin) {
-      return response.error(res, "Unauthorized to view this sale", 403);
-    }
-    
+    const sale = await getSaleById(id);
+
+    // Buyer, product owner, or admin can view
+    assertAccess(canAccessTransaction(req.user!, sale), "Unauthorized to view this sale");
+
     return response.success(res, sale, "Sale transaction retrieved successfully");
   } catch (error) {
     return sendServiceError(res, error, "Failed to get sale transaction");
@@ -96,7 +100,7 @@ export const updateSaleController = async (req: Request<{ id: string }>, res: Re
     
     // Filter out undefined values
     const updateData: UpdateSaleInput = {};
-    const allowedFields = ['payment_method', 'shipping_address', 'status'] as const;
+    const allowedFields = ['payment_method', 'shipping_address'] as const;
 
     allowedFields.forEach(field => {
       if (req.body[field] !== undefined) {
@@ -172,17 +176,8 @@ export const updateSaleStatusController = async (req: Request<{ id: string }>, r
   try {
     const { id } = req.params;
     const { status } = req.body;
-    const userId = req.user!.userId;
-    const userRole = req.user!.role;
 
-    // Check if user is admin or product owner
-    const sale = await getSaleById(id);
-    const isProductOwner = sale.product.owner_id === userId;
-    const isAdmin = userRole === "ADMIN";
-
-    if (!isProductOwner && !isAdmin) {
-      return response.error(res, "Unauthorized to update sale status", 403);
-    }
+    await assertCanManageSale(id, req.user!, "Unauthorized to update sale status");
 
     const updatedSale = await updateSaleStatus(id, status);
     
@@ -197,17 +192,8 @@ export const updateSaleFulfillmentStatusController = async (req: Request<{ id: s
   try {
     const { id } = req.params;
     const { fulfillment_status } = req.body;
-    const userId = req.user!.userId;
-    const userRole = req.user!.role;
 
-    // Check if user is admin or product owner
-    const sale = await getSaleById(id);
-    const isProductOwner = sale.product.owner_id === userId;
-    const isAdmin = userRole === "ADMIN";
-
-    if (!isProductOwner && !isAdmin) {
-      return response.error(res, "Unauthorized to update fulfillment status", 403);
-    }
+    await assertCanManageSale(id, req.user!, "Unauthorized to update fulfillment status");
 
     const updatedSale = await updateSaleFulfillmentStatus(id, fulfillment_status);
 
@@ -221,17 +207,8 @@ export const updateSaleFulfillmentStatusController = async (req: Request<{ id: s
 export const markSaleAsPaidController = async (req: Request<{ id: string }>, res: Response) => {
   try {
     const { id } = req.params;
-    const userId = req.user!.userId;
-    const userRole = req.user!.role;
 
-    // Check if user is admin or product owner
-    const sale = await getSaleById(id);
-    const isProductOwner = sale.product.owner_id === userId;
-    const isAdmin = userRole === "ADMIN";
-
-    if (!isProductOwner && !isAdmin) {
-      return response.error(res, "Unauthorized to confirm payment", 403);
-    }
+    await assertCanManageSale(id, req.user!, "Unauthorized to confirm payment");
 
     const updatedSale = await markSaleAsPaid(id);
 

@@ -31,7 +31,9 @@ export const createRentalSchema = z
     }
   );
 
-// Schema for updating rental transaction
+// Schema for updating rental transaction.
+// status & deposit_status sengaja tidak ada: diubah lewat endpoint khusus pemilik/admin
+// (PUT /:id/status, PUT /:id/deposit-status).
 export const updateRentalSchema = z.object({
   tanggal_mulai: z
     .string()
@@ -53,8 +55,6 @@ export const updateRentalSchema = z.object({
     .positive("Deposit amount must be positive")
     .optional(),
   payment_method: z.string().min(1, "Payment method is required").optional(), // ✅ TAMBAHAN BARU
-  status: z.enum(["pending", "confirmed", "completed", "cancelled"]).optional(),
-  deposit_status: z.enum(["pending", "paid", "refunded"]).optional(),
 });
 
 // Schema for rental query parameters

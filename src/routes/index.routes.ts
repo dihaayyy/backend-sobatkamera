@@ -9,6 +9,8 @@ import chatRoutes from "./chat.routes.js";
 import complaintRoutes from "./complaint.routes.js";
 import cartRoutes from "./cart.routes.js";
 import wishlistRoutes from "./wishlist.routes.js";
+import meRoutes from "./me.routes.js";
+import userRoutes from "./user.routes.js";
 
 
 const router = Router();
@@ -23,6 +25,8 @@ router.use("/chats", chatRoutes);
 router.use("/complaints", complaintRoutes);
 router.use("/cart", cartRoutes);
 router.use("/wishlist", wishlistRoutes);
+router.use("/me", meRoutes);
+router.use("/users", userRoutes);
 
 
 export default router;

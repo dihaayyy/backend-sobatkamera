@@ -1,8 +1,14 @@
 import type { Prisma, ProductVerificationStatus } from "@prisma/client";
 import prisma from "../config/prisma.js";
 import { getPagination } from "../utils/pagination.js";
-import { ForbiddenError, NotFoundError } from "../errors/AppError.js";
+import { NotFoundError } from "../errors/AppError.js";
 import type { AuthUser } from "../types/express.js";
+import { assertAccess, canManageProduct } from "../utils/access.js";
+import {
+  getCachedProducts,
+  hashCacheKey,
+  invalidateProductCache,
+} from "./productCache.service.js";
 
 export interface ProductFilters {
   page?: number | string;
@@ -100,38 +106,42 @@ export const getAllProducts = async (
     where.owner_id = owner_id;
   }
 
-  const [products, totalProducts] = await Promise.all([
-    prisma.product.findMany({
-      where,
-      include: {
-        owner: {
-          select: {
-            user_id: true,
-            name: true,
-            fullname: true,
+  // Kunci cache dari query akhir, jadi tampilan admin & publik otomatis terpisah
+  const cacheKey = `list:${hashCacheKey({ where, skip, take })}`;
+  const [products, totalProducts] = await getCachedProducts(cacheKey, () =>
+    Promise.all([
+      prisma.product.findMany({
+        where,
+        include: {
+          owner: {
+            select: {
+              user_id: true,
+              name: true,
+              fullname: true,
+            },
           },
-        },
-        reviews: {
-          select: {
-            review_id: true,
-            rating: true,
-            comment: true,
-            created_at: true,
-            user: {
-              select: {
-                name: true,
-                fullname: true,
+          reviews: {
+            select: {
+              review_id: true,
+              rating: true,
+              comment: true,
+              created_at: true,
+              user: {
+                select: {
+                  name: true,
+                  fullname: true,
+                },
               },
             },
           },
         },
-      },
-      orderBy: { created_at: "desc" },
-      skip,
-      take,
-    }),
-    prisma.product.count({ where }),
-  ]);
+        orderBy: { created_at: "desc" },
+        skip,
+        take,
+      }),
+      prisma.product.count({ where }),
+    ])
+  );
 
   return {
     products,
@@ -144,10 +154,8 @@ export const getAllProducts = async (
   };
 };
 
-// Get product by ID
-// Non-published products are only visible to their owner or an admin
-export const getProductById = async (id: string, viewer?: AuthUser) => {
-  const product = await prisma.product.findUnique({
+const loadProductDetail = (id: string) =>
+  prisma.product.findUnique({
     where: { product_id: id },
     include: {
       owner: {
@@ -186,8 +194,16 @@ export const getProductById = async (id: string, viewer?: AuthUser) => {
     },
   });
 
+// Get product by ID
+// Non-published products are only visible to their owner or an admin
+export const getProductById = async (id: string, viewer?: AuthUser) => {
+  // Yang di-cache data mentahnya; cek visibilitas di bawah tetap per viewer
+  const product = await getCachedProducts(`detail:${id}`, () =>
+    loadProductDetail(id)
+  );
+
   const canViewUnpublished =
-    viewer?.role === "ADMIN" || viewer?.userId === product?.owner_id;
+    viewer !== undefined && product !== null && canManageProduct(viewer, product);
 
   if (!product || (product.status !== "published" && !canViewUnpublished)) {
     throw new NotFoundError("Product not found");
@@ -233,6 +249,9 @@ export const createProduct = async (productData: CreateProductData) => {
     },
   });
 
+  // Belum tayang untuk publik, tapi daftar milik admin ikut berubah
+  await invalidateProductCache();
+
   return product;
 };
 
@@ -254,9 +273,10 @@ export const updateProduct = async (
   }
 
   // Check authorization (owner or admin can update)
-  if (product.owner_id !== userId && userRole !== "ADMIN") {
-    throw new ForbiddenError("Unauthorized to update this product");
-  }
+  assertAccess(
+    canManageProduct({ userId, role: userRole }, product),
+    "Unauthorized to update this product"
+  );
 
   const updatedProduct = await prisma.product.update({
     where: { product_id: id },
@@ -272,6 +292,8 @@ export const updateProduct = async (
       },
     },
   });
+
+  await invalidateProductCache();
 
   return updatedProduct;
 };
@@ -293,13 +315,16 @@ export const deleteProduct = async (
   }
 
   // Check authorization (owner or admin can delete)
-  if (product.owner_id !== userId && userRole !== "ADMIN") {
-    throw new ForbiddenError("Unauthorized to delete this product");
-  }
+  assertAccess(
+    canManageProduct({ userId, role: userRole }, product),
+    "Unauthorized to delete this product"
+  );
 
   await prisma.product.delete({
     where: { product_id: id },
   });
+
+  await invalidateProductCache();
 
   return true;
 };
@@ -372,6 +397,8 @@ export const updateProductStatus = async (
       },
     },
   });
+
+  await invalidateProductCache();
 
   return updatedProduct;
 };

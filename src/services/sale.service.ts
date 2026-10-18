@@ -19,6 +19,12 @@ import {
   createNotification,
   resolvePaymentNotifications,
 } from "./notification.service.js";
+import { invalidateProductCache } from "./productCache.service.js";
+import {
+  assertAccess,
+  canAccessTransaction,
+  isSelfOrAdmin,
+} from "../utils/access.js";
 
 export interface SaleFilters {
   page?: number | string;
@@ -248,6 +254,7 @@ export const createSale = async (saleData: CreateSaleInput, userId: string) => {
 
   // Dijadwalkan setelah transaksi database ter-commit
   await schedulePaymentExpiry("sale", result.sale_transaction_id, paymentDeadline);
+  await invalidateProductCache(); // stok jual berkurang
 
   return result;
 };
@@ -272,14 +279,11 @@ export const updateSale = async (
     throw new NotFoundError("Sale transaction not found");
   }
 
-  // Check authorization (buyer, product owner, or admin can update)
-  const isBuyer = sale.user_id === userId;
-  const isProductOwner = sale.product.owner_id === userId;
-  const isAdmin = userRole === "ADMIN";
-
-  if (!isBuyer && !isProductOwner && !isAdmin) {
-    throw new ForbiddenError("Unauthorized to update this sale");
-  }
+  // Metode bayar & alamat kirim milik pembeli (atau admin)
+  assertAccess(
+    isSelfOrAdmin({ userId, role: userRole }, sale.user_id),
+    "Unauthorized to update this sale"
+  );
 
   // Prevent updates if sale is completed or cancelled
   if (sale.status === "completed" || sale.status === "cancelled") {
@@ -334,14 +338,11 @@ export const cancelSale = async (
     throw new NotFoundError("Sale transaction not found");
   }
 
-  // Check authorization
-  const isBuyer = sale.user_id === userId;
-  const isProductOwner = sale.product.owner_id === userId;
-  const isAdmin = userRole === "ADMIN";
-
-  if (!isBuyer && !isProductOwner && !isAdmin) {
-    throw new ForbiddenError("Unauthorized to cancel this sale");
-  }
+  // Check authorization (buyer, product owner, or admin can cancel)
+  assertAccess(
+    canAccessTransaction({ userId, role: userRole }, sale),
+    "Unauthorized to cancel this sale"
+  );
 
   // If sale is completed
   if (sale.status === "completed") {
@@ -372,6 +373,8 @@ export const cancelSale = async (
       deleted_sale_id: id,
     };
   });
+
+  await invalidateProductCache();
 
   return result;
 };
@@ -619,6 +622,9 @@ export const updateSaleStatus = async (
       },
     },
   });
+
+  // Detail produk menampilkan status penjualan
+  await invalidateProductCache();
 
   return updatedSale;
 };

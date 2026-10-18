@@ -1,6 +1,10 @@
-import jwt from "jsonwebtoken";
 import bcrypt from "bcrypt";
 import prisma from "../config/prisma.js";
+import { signAccessToken, verifyAccessToken } from "../config/jwt.js";
+import {
+  revokeAllUserTokens,
+  revokeToken,
+} from "./tokenRevocation.service.js";
 import {
   BadRequestError,
   NotFoundError,
@@ -92,20 +96,22 @@ export const loginUser = async (email: string, password: string) => {
   }
 
   // Generating JWT Token
-  const token = jwt.sign(
-    {
-      userId: user.user_id,
-      email: user.email,
-      role: user.role,
-    },
-    process.env.JWT_SECRET as string,
-    {
-      expiresIn: (process.env.JWT_EXPIRATION ||
-        "1d") as jwt.SignOptions["expiresIn"],
-    }
-  );
+  const token = signAccessToken({
+    userId: user.user_id,
+    email: user.email,
+    role: user.role,
+  });
 
   // Return user without password and token for safety
   const { password: _, ...userWithoutPassword } = user;
   return { user: userWithoutPassword, token };
 };
+
+// Logout dari perangkat ini: token yang sedang dipakai dicabut
+export const logoutUser = async (token: string) => {
+  const { exp } = verifyAccessToken(token);
+  await revokeToken(token, exp);
+};
+
+// Logout dari semua perangkat: semua token yang sudah pernah dibuat dicabut
+export const logoutAllDevices = (userId: string) => revokeAllUserTokens(userId);

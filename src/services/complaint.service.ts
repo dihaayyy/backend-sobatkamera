@@ -2,6 +2,7 @@ import type { ComplaintStatus, Prisma } from "@prisma/client";
 import prisma from "../config/prisma.js";
 import { getPagination } from "../utils/pagination.js";
 import { BadRequestError, ForbiddenError, NotFoundError } from "../errors/AppError.js";
+import { assertAccess, canManageProduct } from "../utils/access.js";
 import type {
   CreateComplaintInput,
   UpdateComplaintStatusInput,
@@ -159,13 +160,16 @@ export const getComplaintById = async (
     throw new NotFoundError("Complaint not found");
   }
 
+  // Pelapor, pemilik produk, atau admin
   const isComplainant = complaint.user_id === userId;
-  const isProductOwner = complaint.product.owner.user_id === userId;
-  const isAdmin = userRole === "ADMIN";
-
-  if (!isComplainant && !isProductOwner && !isAdmin) {
-    throw new ForbiddenError("Unauthorized to view this complaint");
-  }
+  assertAccess(
+    isComplainant ||
+      canManageProduct(
+        { userId, role: userRole },
+        { owner_id: complaint.product.owner.user_id }
+      ),
+    "Unauthorized to view this complaint"
+  );
 
   if (isComplainant && complaint.has_unread_update) {
     await prisma.complaint.update({
@@ -194,12 +198,10 @@ export const updateComplaintStatus = async (
     throw new NotFoundError("Complaint not found");
   }
 
-  const isProductOwner = complaint.product.owner_id === userId;
-  const isAdmin = userRole === "ADMIN";
-
-  if (!isProductOwner && !isAdmin) {
-    throw new ForbiddenError("Unauthorized to update this complaint");
-  }
+  assertAccess(
+    canManageProduct({ userId, role: userRole }, complaint.product),
+    "Unauthorized to update this complaint"
+  );
 
   return prisma.complaint.update({
     where: { complaint_id: id },

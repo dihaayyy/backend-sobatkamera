@@ -7,10 +7,13 @@ import {
 } from "../middlewares/auth.js";
 import {
   login,
+  logout,
+  logoutAll,
   register,
   requestOTP,
   verifyOtp,
 } from "../controllers/auth.controller.js";
+import { authenticateToken } from "../middlewares/jwtAuth.js";
 import {
   loginEmailLimiter,
   loginIpLimiter,
@@ -33,5 +36,7 @@ router.post(
   requestOTP
 );
 router.post("/login", loginIpLimiter, loginEmailLimiter, validateLogin, login);
+router.post("/logout", authenticateToken, logout);
+router.post("/logout-all", authenticateToken, logoutAll);
 
 export default router;

@@ -26,6 +26,13 @@ import {
   createNotification,
   resolvePaymentNotifications,
 } from "./notification.service.js";
+import { invalidateProductCache } from "./productCache.service.js";
+import {
+  assertAccess,
+  canAccessTransaction,
+  canManageTransaction,
+  isSelfOrAdmin,
+} from "../utils/access.js";
 
 export interface RentalFilters {
   page?: number | string;
@@ -318,6 +325,7 @@ export const createRental = async (
   // Dijadwalkan setelah transaksi database ter-commit
   await schedulePaymentExpiry("rental", result.rental_transaction_id, paymentDeadline);
   await scheduleRentalReminder(result.rental_transaction_id, result.tanggal_selesai);
+  await invalidateProductCache(); // stok sewa berkurang
 
   return result;
 };
@@ -343,13 +351,11 @@ export const updateRental = async (
   }
 
   // Check authorization (renter, product owner, or admin can update)
-  const isRenter = rental.user_id === userId;
-  const isProductOwner = rental.product.owner_id === userId;
-  const isAdmin = userRole === "ADMIN";
-
-  if (!isRenter && !isProductOwner && !isAdmin) {
-    throw new ForbiddenError("Unauthorized to update this rental");
-  }
+  const actor = { userId, role: userRole };
+  assertAccess(
+    canAccessTransaction(actor, rental),
+    "Unauthorized to update this rental"
+  );
 
   // Prevent updates if rental is completed or cancelled
   if (rental.status === "completed" || rental.status === "cancelled") {
@@ -361,15 +367,36 @@ export const updateRental = async (
     tanggal_selesai,
     deposit_amount,
     payment_method, // ✅ TAMBAHAN BARU
-    status,
-    deposit_status,
   } = rentalData;
+
+  // Tanggal & metode bayar milik penyewa, dan hanya selama belum dikonfirmasi pemilik
+  const changesBooking =
+    tanggal_mulai !== undefined ||
+    tanggal_selesai !== undefined ||
+    payment_method !== undefined;
+  if (changesBooking) {
+    assertAccess(
+      isSelfOrAdmin(actor, rental.user_id),
+      "Only the renter can change rental dates or payment method"
+    );
+    if (rental.status !== "pending") {
+      throw new BadRequestError(
+        "Rental dates and payment method can only be changed while the rental is pending"
+      );
+    }
+  }
+
+  // Besar deposit ditentukan pemilik produk
+  if (deposit_amount !== undefined) {
+    assertAccess(
+      canManageTransaction(actor, rental),
+      "Only the product owner can change the deposit amount"
+    );
+  }
 
   const updateData: Prisma.RentalTransactionUpdateInput = {};
   if (deposit_amount !== undefined) updateData.deposit_amount = deposit_amount;
   if (payment_method !== undefined) updateData.payment_method = payment_method;
-  if (status !== undefined) updateData.status = status;
-  if (deposit_status !== undefined) updateData.deposit_status = deposit_status;
 
   // Recalculate total price if dates are updated
   if (tanggal_mulai || tanggal_selesai) {
@@ -412,12 +439,12 @@ export const updateRental = async (
     },
   });
 
-  // Pengingat H-1 mengikuti tanggal selesai terbaru / dijadwalkan saat dikonfirmasi
+  // Pengingat H-1 mengikuti tanggal selesai terbaru
   if (tanggal_selesai) {
     await rescheduleRentalReminder(id, updatedRental.tanggal_selesai);
-  } else if (status === "confirmed") {
-    await scheduleRentalReminder(id, updatedRental.tanggal_selesai);
   }
+  // Detail produk menampilkan tanggal sewa
+  await invalidateProductCache();
 
   return updatedRental;
 };
@@ -440,14 +467,11 @@ export const cancelRental = async (
     throw new NotFoundError("Rental transaction not found");
   }
 
-  // Check authorization
-  const isRenter = rental.user_id === userId;
-  const isProductOwner = rental.product.owner_id === userId;
-  const isAdmin = userRole === "ADMIN";
-
-  if (!isRenter && !isProductOwner && !isAdmin) {
-    throw new ForbiddenError("Unauthorized to cancel this rental");
-  }
+  // Check authorization (renter, product owner, or admin can cancel)
+  assertAccess(
+    canAccessTransaction({ userId, role: userRole }, rental),
+    "Unauthorized to cancel this rental"
+  );
 
   // Check if rental can be cancelled
   if (rental.status === "completed" || rental.status === "cancelled") {
@@ -495,6 +519,8 @@ export const cancelRental = async (
 
     return updated;
   });
+
+  await invalidateProductCache();
 
   return cancelledRental;
 };
@@ -666,6 +692,8 @@ export const updateRentalStatus = async (
   if (status === "confirmed") {
     await scheduleRentalReminder(id, updatedRental.tanggal_selesai);
   }
+  // Detail produk menampilkan status sewa
+  await invalidateProductCache();
 
   return updatedRental;
 };
