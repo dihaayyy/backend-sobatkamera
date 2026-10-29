@@ -15,7 +15,8 @@ model User {
   password              String 
   role                  Role          @default(USER)
   is_verified           Boolean       @default(false)
-  created_at            DateTime      @default(now()) 
+  created_at            DateTime      @default(now())
+  store                 Store? 
 
   products              Product[]
   rentalTransactions    RentalTransaction[]
@@ -239,6 +240,22 @@ model WishlistItem {
   product_id            String
 
   @@unique([user_id, product_id])
+}
+
+model Store {
+  store_id      String    @id @default(cuid())
+  nama_toko     String
+  slug          String    @unique          // untuk URL toko publik nanti: /toko/lensa-jaya
+  kota          String
+  alamat        String?                    // alamat pengambilan barang ("siap diambil di toko")
+  deskripsi     String?
+  no_whatsapp   String?
+  is_active     Boolean   @default(true)   // admin bisa menonaktifkan toko bermasalah
+  activated_at  DateTime  @default(now())
+  updated_at    DateTime  @updatedAt
+
+  owner         User      @relation(fields: [owner_id], references: [user_id], onDelete: Cascade)
+  owner_id      String    @unique          // 1 user = 1 toko
 }
 
 enum Role {

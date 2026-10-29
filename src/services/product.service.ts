@@ -9,6 +9,7 @@ import {
   hashCacheKey,
   invalidateProductCache,
 } from "./productCache.service.js";
+import { assertActiveStore, storeSummarySelect } from "./store.service.js";
 
 export interface ProductFilters {
   page?: number | string;
@@ -118,6 +119,7 @@ export const getAllProducts = async (
               user_id: true,
               name: true,
               fullname: true,
+              store: { select: storeSummarySelect },
             },
           },
           reviews: {
@@ -163,6 +165,7 @@ const loadProductDetail = (id: string) =>
           user_id: true,
           name: true,
           fullname: true,
+          store: { select: storeSummarySelect },
         },
       },
       reviews: {
@@ -222,6 +225,9 @@ export const createProduct = async (productData: CreateProductData) => {
   if (!owner) {
     throw new NotFoundError("Owner not found");
   }
+
+  // Hanya penjual dengan toko aktif yang boleh menambah produk
+  await assertActiveStore(productData.owner_id);
 
   const product = await prisma.product.create({
     data: {

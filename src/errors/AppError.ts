@@ -31,6 +31,12 @@ export class NotFoundError extends AppError {
   }
 }
 
+export class ConflictError extends AppError {
+  constructor(message = "Conflict") {
+    super(message, 409);
+  }
+}
+
 export class TooManyRequestsError extends AppError {
   constructor(message = "Too many requests", public retryAfterSeconds?: number) {
     super(message, 429);

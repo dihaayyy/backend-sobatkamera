@@ -4,6 +4,7 @@ import { getUserComplaints } from "./complaint.service.js";
 import { getPendingReviews } from "./review.service.js";
 import { getCart } from "./cart.service.js";
 import { getWishlist } from "./wishlist.service.js";
+import { getMyStore } from "./store.service.js";
 
 // Jumlah item yang ditampilkan di dropdown navbar
 const NAVBAR_LIMIT = 10;
@@ -22,8 +23,15 @@ const loadSection = async <T>(name: string, load: () => Promise<T>) => {
 // Semua data navbar dalam satu request (menggantikan 6 request terpisah).
 // Isi tiap bagian sama dengan respons endpoint aslinya.
 export const getMySummary = async (userId: string) => {
-  const [notifications, conversations, complaints, pending_reviews, cart, wishlist] =
-    await Promise.all([
+  const [
+    notifications,
+    conversations,
+    complaints,
+    pending_reviews,
+    cart,
+    wishlist,
+    store,
+  ] = await Promise.all([
       loadSection("notifications", () =>
         getUserNotifications(userId, { limit: NAVBAR_LIMIT })
       ),
@@ -34,7 +42,17 @@ export const getMySummary = async (userId: string) => {
       loadSection("pending_reviews", () => getPendingReviews(userId)),
       loadSection("cart", () => getCart(userId)),
       loadSection("wishlist", () => getWishlist(userId, { limit: NAVBAR_LIMIT })),
+      // Menentukan menu "Buka Toko" / "Toko Saya" di navbar
+      loadSection("store", () => getMyStore(userId)),
     ]);
 
-  return { notifications, conversations, complaints, pending_reviews, cart, wishlist };
+  return {
+    notifications,
+    conversations,
+    complaints,
+    pending_reviews,
+    cart,
+    wishlist,
+    store,
+  };
 };
