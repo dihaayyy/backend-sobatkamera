@@ -8,6 +8,7 @@ import prisma from "../config/prisma.js";
 import { getPagination } from "../utils/pagination.js";
 import {
   BadRequestError,
+  ConflictError,
   ForbiddenError,
   NotFoundError,
 } from "../errors/AppError.js";
@@ -27,9 +28,11 @@ import {
   resolvePaymentNotifications,
 } from "./notification.service.js";
 import { invalidateProductCache } from "./productCache.service.js";
+import { buyerOrderProductSelect } from "./product.service.js";
 import {
   assertAccess,
   canAccessTransaction,
+  canCancelTransaction,
   canManageTransaction,
   isSelfOrAdmin,
 } from "../utils/access.js";
@@ -47,7 +50,47 @@ export interface RentalFilters {
   payment_method?: string;
 }
 
-// Get all rental transactions with filtering
+// ---- Ketersediaan unit sewa ----
+const ACTIVE_RENTAL_STATUSES: TransactionStatus[] = ["pending", "confirmed"];
+
+const lockProductForRental = async (
+  tx: Prisma.TransactionClient,
+  productId: string,
+) => {
+  const rows = await tx.$queryRaw<{ stok_sewa: number }[]>`
+    SELECT "stok_sewa" FROM "Product" WHERE "product_id" = ${productId} FOR UPDATE
+  `;
+  if (rows.length === 0) throw new NotFoundError("Product not found");
+  return rows[0].stok_sewa;
+};
+
+const assertRentalAvailable = async (
+  tx: Prisma.TransactionClient,
+  params: {
+    productId: string;
+    stokSewa: number;
+    start: Date;
+    end: Date;
+    excludeRentalId?: string; // saat mengubah tanggal, sewa itu sendiri tidak dihitung
+  },
+) => {
+  const overlapping = await tx.rentalTransaction.count({
+    where: {
+      product_id: params.productId,
+      status: { in: ACTIVE_RENTAL_STATUSES },
+      tanggal_mulai: { lt: params.end },
+      tanggal_selesai: { gt: params.start },
+      ...(params.excludeRentalId && {
+        NOT: { rental_transaction_id: params.excludeRentalId },
+      }),
+    },
+  });
+
+  if (overlapping >= params.stokSewa) {
+    throw new ConflictError("Product is already booked for the selected dates");
+  }
+};
+
 // Get all rental transactions with filtering
 export const getAllRentals = async (filters: RentalFilters = {}) => {
   const {
@@ -227,36 +270,21 @@ export const createRental = async (
   );
   const totalHarga = Number(product.harga_sewa_per_hari) * rentalDays;
 
-  // Check for overlapping rentals (optional - for preventing double booking)
-  const overlappingRental = await prisma.rentalTransaction.findFirst({
-    where: {
-      product_id: rentalData.product_id,
-      status: {
-        in: ["pending", "confirmed"],
-      },
-      OR: [
-        {
-          tanggal_mulai: {
-            lte: endDate,
-          },
-          tanggal_selesai: {
-            gte: startDate,
-          },
-        },
-      ],
-    },
-  });
-
-  if (overlappingRental) {
-    throw new BadRequestError(
-      "Product is already booked for the selected dates",
-    );
-  }
-
   const paymentDeadline = getPaymentDeadline(rentalData.payment_method);
 
   const result = await prisma.$transaction(async (tx) => {
-    // 1. Create rental transaction
+    // 1. Kunci produk, lalu cek ketersediaan dengan data terbaru.
+    //    Kalau dua orang memesan tanggal yang sama bersamaan, yang kedua menunggu
+    //    sampai yang pertama commit, lalu melihat pesanannya dan ditolak.
+    const stokSewa = await lockProductForRental(tx, rentalData.product_id);
+    await assertRentalAvailable(tx, {
+      productId: rentalData.product_id,
+      stokSewa,
+      start: startDate,
+      end: endDate,
+    });
+
+    // 2. Create rental transaction
     const rental = await tx.rentalTransaction.create({
       data: {
         product_id: rentalData.product_id,
@@ -294,16 +322,7 @@ export const createRental = async (
       },
     });
 
-    await tx.product.update({
-      where: { product_id: rentalData.product_id },
-      data: {
-        stok_sewa: {
-          decrement: 1, // Kurangi stok rental sebanyak 1
-        },
-      },
-    });
-
-    // 2. Ingatkan penyewa untuk membayar sebelum tenggat
+    // 3. Ingatkan penyewa untuk membayar sebelum tenggat
     if (paymentDeadline) {
       await createNotification(
         {
@@ -323,9 +342,16 @@ export const createRental = async (
   });
 
   // Dijadwalkan setelah transaksi database ter-commit
-  await schedulePaymentExpiry("rental", result.rental_transaction_id, paymentDeadline);
-  await scheduleRentalReminder(result.rental_transaction_id, result.tanggal_selesai);
-  await invalidateProductCache(); // stok sewa berkurang
+  await schedulePaymentExpiry(
+    "rental",
+    result.rental_transaction_id,
+    paymentDeadline,
+  );
+  await scheduleRentalReminder(
+    result.rental_transaction_id,
+    result.tanggal_selesai,
+  );
+  await invalidateProductCache(); // jadwal sewa di detail produk bertambah
 
   return result;
 };
@@ -354,7 +380,7 @@ export const updateRental = async (
   const actor = { userId, role: userRole };
   assertAccess(
     canAccessTransaction(actor, rental),
-    "Unauthorized to update this rental"
+    "Unauthorized to update this rental",
   );
 
   // Prevent updates if rental is completed or cancelled
@@ -377,11 +403,11 @@ export const updateRental = async (
   if (changesBooking) {
     assertAccess(
       isSelfOrAdmin(actor, rental.user_id),
-      "Only the renter can change rental dates or payment method"
+      "Only the renter can change rental dates or payment method",
     );
     if (rental.status !== "pending") {
       throw new BadRequestError(
-        "Rental dates and payment method can only be changed while the rental is pending"
+        "Rental dates and payment method can only be changed while the rental is pending",
       );
     }
   }
@@ -390,7 +416,7 @@ export const updateRental = async (
   if (deposit_amount !== undefined) {
     assertAccess(
       canManageTransaction(actor, rental),
-      "Only the product owner can change the deposit amount"
+      "Only the product owner can change the deposit amount",
     );
   }
 
@@ -399,9 +425,13 @@ export const updateRental = async (
   if (payment_method !== undefined) updateData.payment_method = payment_method;
 
   // Recalculate total price if dates are updated
-  if (tanggal_mulai || tanggal_selesai) {
-    const startDate = new Date(tanggal_mulai || rental.tanggal_mulai);
-    const endDate = new Date(tanggal_selesai || rental.tanggal_selesai);
+  const changesDates = Boolean(tanggal_mulai || tanggal_selesai);
+  const startDate = new Date(tanggal_mulai || rental.tanggal_mulai);
+  const endDate = new Date(tanggal_selesai || rental.tanggal_selesai);
+  if (changesDates) {
+    if (endDate <= startDate) {
+      throw new BadRequestError("End date must be after start date");
+    }
     const rentalDays = Math.ceil(
       (endDate.getTime() - startDate.getTime()) / (1000 * 60 * 60 * 24),
     );
@@ -412,31 +442,45 @@ export const updateRental = async (
     if (tanggal_selesai) updateData.tanggal_selesai = endDate;
   }
 
-  const updatedRental = await prisma.rentalTransaction.update({
-    where: { rental_transaction_id: id },
-    data: updateData,
-    include: {
-      user: {
-        select: {
-          user_id: true,
-          name: true,
-          fullname: true,
-          email: true,
+  const updatedRental = await prisma.$transaction(async (tx) => {
+    // Tanggal baru juga harus tersedia; pakai kunci yang sama dengan createRental
+    if (changesDates) {
+      const stokSewa = await lockProductForRental(tx, rental.product_id);
+      await assertRentalAvailable(tx, {
+        productId: rental.product_id,
+        stokSewa,
+        start: startDate,
+        end: endDate,
+        excludeRentalId: id,
+      });
+    }
+
+    return tx.rentalTransaction.update({
+      where: { rental_transaction_id: id },
+      data: updateData,
+      include: {
+        user: {
+          select: {
+            user_id: true,
+            name: true,
+            fullname: true,
+            email: true,
+          },
         },
-      },
-      product: {
-        include: {
-          owner: {
-            select: {
-              user_id: true,
-              name: true,
-              fullname: true,
-              email: true,
+        product: {
+          include: {
+            owner: {
+              select: {
+                user_id: true,
+                name: true,
+                fullname: true,
+                email: true,
+              },
             },
           },
         },
       },
-    },
+    });
   });
 
   // Pengingat H-1 mengikuti tanggal selesai terbaru
@@ -470,22 +514,41 @@ export const cancelRental = async (
   // Check authorization (renter, product owner, or admin can cancel)
   assertAccess(
     canAccessTransaction({ userId, role: userRole }, rental),
-    "Unauthorized to cancel this rental"
+    "Unauthorized to cancel this rental",
   );
 
   // Check if rental can be cancelled
   if (rental.status === "completed" || rental.status === "cancelled") {
     throw new ForbiddenError("Rental is already completed or cancelled");
   }
+  assertAccess(
+    canCancelTransaction({ userId, role: userRole }, rental),
+    "Orders can only be cancelled by the buyer before the store confirms them",
+  );
 
   const cancelledRental = await prisma.$transaction(async (tx) => {
-    const updated = await tx.rentalTransaction.update({
-      where: { rental_transaction_id: id },
+    // Update bersyarat: cek status & ubah status terjadi dalam satu query,
+    // jadi dua permintaan batal yang bersamaan hanya diproses sekali
+    const { count } = await tx.rentalTransaction.updateMany({
+      where: {
+        rental_transaction_id: id,
+        status: { in: ACTIVE_RENTAL_STATUSES },
+      },
       data: {
         status: "cancelled",
         deposit_status:
           rental.deposit_status === "paid" ? "refunded" : "pending",
       },
+    });
+    if (count === 0) {
+      throw new ForbiddenError("Rental is already completed or cancelled");
+    }
+
+    await resolvePaymentNotifications({ rental_transaction_id: id }, tx);
+
+    // Unit sewa otomatis tersedia lagi: sewa "cancelled" tidak dihitung saat cek ketersediaan
+    return tx.rentalTransaction.findUniqueOrThrow({
+      where: { rental_transaction_id: id },
       include: {
         user: {
           select: {
@@ -509,17 +572,9 @@ export const cancelRental = async (
         },
       },
     });
-
-    await tx.product.update({
-      where: { product_id: rental.product_id },
-      data: {
-        stok_sewa: { increment: 1 },
-      },
-    });
-
-    return updated;
   });
 
+  await cancelPaymentExpiry("rental", id);
   await invalidateProductCache();
 
   return cancelledRental;
@@ -549,22 +604,7 @@ export const getUserRentals = async (
     prisma.rentalTransaction.findMany({
       where,
       include: {
-        product: {
-          select: {
-            product_id: true,
-            nama_kamera: true,
-            deskripsi: true,
-            harga_sewa_per_hari: true,
-            owner: {
-              select: {
-                user_id: true,
-                name: true,
-                fullname: true,
-                email: true,
-              },
-            },
-          },
-        },
+        product: { select: buyerOrderProductSelect },
       },
       orderBy: { created_at: "desc" },
       skip,

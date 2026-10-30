@@ -5,10 +5,15 @@ import type { CreateStoreInput, UpdateStoreInput } from "../models/store.model.j
 import { invalidateProductCache } from "./productCache.service.js";
 
 // Data toko yang ikut ditampilkan bersama produk (katalog, detail, keranjang, chat)
+// Koordinat ikut dikirim: lokasi toko memang publik (alamat pengambilan barang)
 export const storeSummarySelect = {
   nama_toko: true,
   slug: true,
+  provinsi: true,
   kota: true,
+  latitude: true,
+  longitude: true,
+  radius_sewa_km: true,
 } satisfies Prisma.StoreSelect;
 
 const MAX_SLUG_ATTEMPTS = 5;
@@ -69,7 +74,11 @@ export const activateStore = async (userId: string, data: CreateStoreInput) => {
           owner_id: userId,
           nama_toko: data.nama_toko,
           slug: await findAvailableSlug(data.nama_toko),
+          provinsi: data.provinsi,
           kota: data.kota,
+          latitude: data.latitude,
+          longitude: data.longitude,
+          radius_sewa_km: data.radius_sewa_km,
           alamat: data.alamat,
           deskripsi: data.deskripsi,
           no_whatsapp: normalizeWhatsapp(data.no_whatsapp),
@@ -100,15 +109,22 @@ export const updateMyStore = async (userId: string, data: UpdateStoreInput) => {
     where: { owner_id: userId },
     data: {
       nama_toko: data.nama_toko,
+      provinsi: data.provinsi,
       kota: data.kota,
+      latitude: data.latitude,
+      longitude: data.longitude,
+      radius_sewa_km: data.radius_sewa_km,
       alamat: data.alamat,
       deskripsi: data.deskripsi,
       no_whatsapp: normalizeWhatsapp(data.no_whatsapp),
     },
   });
 
-  // Nama/kota toko ikut tampil di daftar produk yang di-cache
-  if (data.nama_toko !== undefined || data.kota !== undefined) {
+  // Nama & lokasi toko ikut tampil di daftar produk yang di-cache
+  const summaryChanged = (Object.keys(storeSummarySelect) as (keyof UpdateStoreInput)[]).some(
+    (field) => data[field] !== undefined
+  );
+  if (summaryChanged) {
     await invalidateProductCache();
   }
 

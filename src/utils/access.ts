@@ -35,6 +35,13 @@ export const canAccessTransaction = (actor: Actor, transaction: TransactionParti
 export const canManageTransaction = (actor: Actor, transaction: TransactionParties) =>
   canManageProduct(actor, transaction.product);
 
+export const canCancelTransaction = (
+  actor: Actor,
+  transaction: TransactionParties & { status: string }
+) =>
+  canManageTransaction(actor, transaction) ||
+  (transaction.user_id === actor.userId && transaction.status === "pending");
+
 // Lempar 403 kalau tidak diizinkan
 export const assertAccess = (allowed: boolean, message: string) => {
   if (!allowed) throw new ForbiddenError(message);

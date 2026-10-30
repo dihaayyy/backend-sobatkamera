@@ -5,7 +5,12 @@ import type {
 } from "@prisma/client";
 import prisma from "../config/prisma.js";
 import { getPagination } from "../utils/pagination.js";
-import { BadRequestError, ForbiddenError, NotFoundError } from "../errors/AppError.js";
+import {
+  BadRequestError,
+  ConflictError,
+  ForbiddenError,
+  NotFoundError,
+} from "../errors/AppError.js";
 import type {
   CreateSaleInput,
   UpdateSaleInput,
@@ -20,9 +25,11 @@ import {
   resolvePaymentNotifications,
 } from "./notification.service.js";
 import { invalidateProductCache } from "./productCache.service.js";
+import { buyerOrderProductSelect } from "./product.service.js";
 import {
   assertAccess,
   canAccessTransaction,
+  canCancelTransaction,
   isSelfOrAdmin,
 } from "../utils/access.js";
 
@@ -192,6 +199,14 @@ export const createSale = async (saleData: CreateSaleInput, userId: string) => {
 
   // Start transaction to create sale and update stock
   const result = await prisma.$transaction(async (tx) => {
+    const { count } = await tx.product.updateMany({
+      where: { product_id: saleData.product_id, stok_jual: { gt: 0 } },
+      data: { stok_jual: { decrement: 1 } },
+    });
+    if (count === 0) {
+      throw new ConflictError("Product is out of stock for sale");
+    }
+
     // Create sale transaction
     const sale = await tx.saleTransaction.create({
       data: {
@@ -225,12 +240,6 @@ export const createSale = async (saleData: CreateSaleInput, userId: string) => {
           },
         },
       },
-    });
-
-    // Update product stock (decrease by 1)
-    await tx.product.update({
-      where: { product_id: saleData.product_id },
-      data: { stok_jual: product.stok_jual - 1 },
     });
 
     // Ingatkan pembeli untuk membayar sebelum tenggat
@@ -338,7 +347,7 @@ export const cancelSale = async (
     throw new NotFoundError("Sale transaction not found");
   }
 
-  // Check authorization (buyer, product owner, or admin can cancel)
+  // Check authorization (buyer, product owner, or admin can see it)
   assertAccess(
     canAccessTransaction({ userId, role: userRole }, sale),
     "Unauthorized to cancel this sale"
@@ -354,26 +363,41 @@ export const cancelSale = async (
     throw new ForbiddenError("Sale is already cancelled");
   }
 
+  assertAccess(
+    canCancelTransaction({ userId, role: userRole }, sale),
+    "Orders can only be cancelled by the buyer before the store confirms them"
+  );
+
   // Start transaction to cancel sale and restore stock
   const result = await prisma.$transaction(async (tx) => {
-    // Restore product stock (increase by 1)
+    // Soft cancel (status "cancelled"), sama seperti pembatalan otomatis, supaya pesanan
+    // tetap ada di riwayat pembeli. Update bersyarat: kalau ada permintaan batal lain
+    // yang lebih cepat, count = 0 dan stok tidak dikembalikan dua kali.
+    const { count } = await tx.saleTransaction.updateMany({
+      where: {
+        sale_transaction_id: id,
+        status: { notIn: ["completed", "cancelled"] },
+      },
+      data: { status: "cancelled" },
+    });
+    if (count === 0) {
+      throw new ForbiddenError("Sale is already completed or cancelled");
+    }
+
+    // increment dihitung oleh database (stok_jual = stok_jual + 1), bukan dari nilai
+    // yang dibaca di awal fungsi, supaya tidak menimpa perubahan stok yang terjadi di antaranya
     await tx.product.update({
       where: { product_id: sale.product_id },
-      data: { stok_jual: sale.product.stok_jual + 1 },
+      data: { stok_jual: { increment: 1 } },
     });
 
-    // Delete sale transaction from database (HARD DELETE)
-    await tx.saleTransaction.delete({
-      where: { sale_transaction_id: id },
-    });
+    // Pengingat "segera bayar" tidak relevan lagi
+    await resolvePaymentNotifications({ sale_transaction_id: id }, tx);
 
-    return {
-      message: "Sale cancelled and removed from database",
-      restored_stock: sale.product.stok_jual + 1,
-      deleted_sale_id: id,
-    };
+    return tx.saleTransaction.findUniqueOrThrow({ where: { sale_transaction_id: id } });
   });
 
+  await cancelPaymentExpiry("sale", id);
   await invalidateProductCache();
 
   return result;
@@ -396,22 +420,7 @@ export const getUserSales = async (
     prisma.saleTransaction.findMany({
       where,
       include: {
-        product: {
-          select: {
-            product_id: true,
-            nama_kamera: true,
-            deskripsi: true,
-            harga_jual: true,
-            owner: {
-              select: {
-                user_id: true,
-                name: true,
-                fullname: true,
-                email: true,
-              },
-            },
-          },
-        },
+        product: { select: buyerOrderProductSelect },
       },
       orderBy: { created_at: "desc" },
       skip,

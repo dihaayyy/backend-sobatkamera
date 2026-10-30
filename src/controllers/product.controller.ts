@@ -12,6 +12,17 @@ import {
 import { response } from "../utils/response.js";
 import { sendServiceError } from "../utils/serviceError.js";
 import type { Prisma } from "@prisma/client";
+import type { Coordinates } from "../utils/geo.js";
+
+// ?lat=...&lng=... -> lokasi pembeli; diabaikan kalau tidak lengkap atau tidak valid
+const parseBuyerLocation = (query: QueryParams): Coordinates | undefined => {
+  if (!query.lat || !query.lng) return undefined;
+  const lat = Number(query.lat);
+  const lng = Number(query.lng);
+  const valid =
+    Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180;
+  return valid ? { lat, lng } : undefined;
+};
 
 // GET: Get all products with filtering and pagination
 export const getAllProductsController = async (req: Request, res: Response) => {
@@ -22,6 +33,7 @@ export const getAllProductsController = async (req: Request, res: Response) => {
       limit: query.limit || 10,
       search: query.search,
       kategori: query.kategori,
+      provinsi: query.provinsi,
       kota: query.kota,
       min_price_sewa: query.min_price_sewa,
       max_price_sewa: query.max_price_sewa,
@@ -29,6 +41,8 @@ export const getAllProductsController = async (req: Request, res: Response) => {
       max_price_jual: query.max_price_jual,
       status: query.status,
       owner_id: query.owner_id,
+      buyer: parseBuyerLocation(query),
+      dalam_jangkauan: query.dalam_jangkauan === "true",
     };
 
     const result = await getAllProducts(filters, req.user);
@@ -43,7 +57,11 @@ export const getAllProductsController = async (req: Request, res: Response) => {
 export const getProductByIdController = async (req: Request<{ id: string }>, res: Response) => {
   try {
     const { id } = req.params;
-    const product = await getProductById(id, req.user);
+    const product = await getProductById(
+      id,
+      req.user,
+      parseBuyerLocation(req.query as QueryParams)
+    );
 
     return response.success(res, product, "Product retrieved successfully");
   } catch (error) {
@@ -59,7 +77,6 @@ export const createProductController = async (req: Request, res: Response) => {
       deskripsi,
       kategori,
       gambar,
-      kota,
       stok_sewa,
       stok_jual,
       harga_sewa_per_hari,
@@ -74,7 +91,6 @@ export const createProductController = async (req: Request, res: Response) => {
       deskripsi,
       kategori,
       gambar,
-      kota,
       stok_sewa: parseInt(stok_sewa),
       stok_jual: parseInt(stok_jual),
       harga_sewa_per_hari: harga_sewa_per_hari
@@ -105,13 +121,12 @@ export const updateProductController = async (req: Request<{ id: string }>, res:
     const userRole = req.user!.role;
 
     // Filter out undefined values
-    const updateData: Prisma.ProductUpdateInput = {};
+    const updateData: Prisma.ProductUpdateManyMutationInput = {};
     const allowedFields = [
       "nama_kamera",
       "deskripsi",
       "kategori",
       "gambar",
-      "kota",
       "stok_sewa",
       "stok_jual",
       "harga_sewa_per_hari",
@@ -132,7 +147,13 @@ export const updateProductController = async (req: Request<{ id: string }>, res:
       }
     });
 
-    const product = await updateProduct(id, updateData, userId, userRole);
+    const product = await updateProduct(
+      id,
+      updateData,
+      new Date(req.body.expected_updated_at),
+      userId,
+      userRole
+    );
 
     return response.success(res, product, "Product updated successfully");
   } catch (error) {

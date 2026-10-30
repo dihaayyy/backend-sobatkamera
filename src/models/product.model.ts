@@ -36,7 +36,6 @@ export const createProductSchema = z.object({
     .optional(),
   kategori: kategoriSchema.optional(),
   gambar: gambarSchema.optional(),
-  kota: z.string().min(1, "City cannot be empty").optional(),
   stok_sewa: z
     .number()
     .int()
@@ -64,7 +63,6 @@ export const updateProductSchema = z.object({
     .optional(),
   kategori: kategoriSchema.optional(),
   gambar: gambarSchema.optional(),
-  kota: z.string().min(1, "City cannot be empty").optional(),
   stok_sewa: z
     .number()
     .int()
@@ -84,6 +82,9 @@ export const updateProductSchema = z.object({
     .positive("Sale price must be a positive number")
     .optional(),
   status: z.enum(["pending_verification", "published"]).optional(),
+  expected_updated_at: z.iso.datetime({
+    error: "expected_updated_at must be the product's updated_at timestamp",
+  }),
 });
 
 // Schema for product query parameters
@@ -92,6 +93,7 @@ export const productQuerySchema = z.object({
   limit: z.string().transform(Number).default(10),
   search: z.string().optional(),
   kategori: kategoriSchema.optional(),
+  provinsi: z.string().optional(),
   kota: z.string().optional(),
   min_price_sewa: z.string().transform(Number).optional(),
   max_price_sewa: z.string().transform(Number).optional(),
@@ -99,4 +101,11 @@ export const productQuerySchema = z.object({
   max_price_jual: z.string().transform(Number).optional(),
   status: z.enum(["pending_verification", "published"]).optional(),
   owner_id: z.string().optional(),
+  // Lokasi pembeli (opsional, selalu berpasangan)
+  lat: z.coerce.number().min(-90).max(90).optional(),
+  lng: z.coerce.number().min(-180).max(180).optional(),
+  dalam_jangkauan: z.enum(["true", "false"]).optional(),
+}).refine((query) => (query.lat === undefined) === (query.lng === undefined), {
+  message: "lat and lng must be provided together",
+  path: ["lat"],
 });

@@ -38,7 +38,6 @@ model Product {
   deskripsi             String?
   kategori              String?
   gambar                String?     // URL gambar produk
-  kota                  String?
   stok_sewa             Int
   stok_jual             Int
   harga_sewa_per_hari   Decimal?
@@ -246,7 +245,13 @@ model Store {
   store_id      String    @id @default(cuid())
   nama_toko     String
   slug          String    @unique          // untuk URL toko publik nanti: /toko/lensa-jaya
-  kota          String
+  // Lokasi toko juga menjadi lokasi semua produknya.
+  // provinsi & koordinat null untuk toko lama yang belum melengkapi lokasi.
+  provinsi        String?
+  kota            String                   // nama resmi, mis. "Kota Bandung" (lihat src/data/wilayah.ts)
+  latitude        Float?
+  longitude       Float?
+  radius_sewa_km  Int       @default(25)   // pembeli di luar radius ini tidak bisa menyewa
   alamat        String?                    // alamat pengambilan barang ("siap diambil di toko")
   deskripsi     String?
   no_whatsapp   String?

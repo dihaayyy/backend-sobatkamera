@@ -7,7 +7,6 @@ const cartProductSelect = {
   product_id: true,
   nama_kamera: true,
   gambar: true,
-  kota: true,
   harga_sewa_per_hari: true,
   harga_jual: true,
   stok_sewa: true,

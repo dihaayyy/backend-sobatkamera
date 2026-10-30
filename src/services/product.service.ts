@@ -1,7 +1,7 @@
 import type { Prisma, ProductVerificationStatus } from "@prisma/client";
 import prisma from "../config/prisma.js";
 import { getPagination } from "../utils/pagination.js";
-import { NotFoundError } from "../errors/AppError.js";
+import { ConflictError, NotFoundError } from "../errors/AppError.js";
 import type { AuthUser } from "../types/express.js";
 import { assertAccess, canManageProduct } from "../utils/access.js";
 import {
@@ -10,12 +10,14 @@ import {
   invalidateProductCache,
 } from "./productCache.service.js";
 import { assertActiveStore, storeSummarySelect } from "./store.service.js";
+import { rentalReach, type Coordinates } from "../utils/geo.js";
 
 export interface ProductFilters {
   page?: number | string;
   limit?: number | string;
   search?: string;
   kategori?: string;
+  provinsi?: string;
   kota?: string;
   min_price_sewa?: string;
   max_price_sewa?: string;
@@ -23,6 +25,8 @@ export interface ProductFilters {
   max_price_jual?: string;
   status?: string;
   owner_id?: string;
+  buyer?: Coordinates;
+  dalam_jangkauan?: boolean;
 }
 
 export interface CreateProductData {
@@ -30,13 +34,109 @@ export interface CreateProductData {
   deskripsi?: string;
   kategori?: string;
   gambar?: string;
-  kota?: string;
   stok_sewa: number;
   stok_jual: number;
   harga_sewa_per_hari: number | null;
   harga_jual: number | null;
   owner_id: string;
 }
+
+export const buyerOrderProductSelect = {
+  product_id: true,
+  nama_kamera: true,
+  gambar: true,
+  owner: {
+    select: {
+      user_id: true,
+      name: true,
+      store: {
+        select: { nama_toko: true, slug: true, kota: true, alamat: true, no_whatsapp: true },
+      },
+    },
+  },
+} satisfies Prisma.ProductSelect;
+
+const productListInclude = {
+  owner: {
+    select: {
+      user_id: true,
+      name: true,
+      fullname: true,
+      store: { select: storeSummarySelect },
+    },
+  },
+  reviews: {
+    select: {
+      review_id: true,
+      rating: true,
+      comment: true,
+      created_at: true,
+      user: {
+        select: {
+          name: true,
+          fullname: true,
+        },
+      },
+    },
+  },
+} satisfies Prisma.ProductInclude;
+
+type ProductWithStore = { owner: { store: Parameters<typeof rentalReach>[0] } };
+
+// Tambahkan jarak ke toko & status jangkauan sewa (null kalau lokasi pembeli tidak diketahui)
+const withRentalReach = <T extends ProductWithStore>(product: T, buyer?: Coordinates) => ({
+  ...product,
+  ...rentalReach(product.owner.store, buyer),
+});
+
+const getProductsNearBuyer = async (
+  where: Prisma.ProductWhereInput,
+  buyer: Coordinates,
+  onlyReachable: boolean,
+  skip: number,
+  take: number
+) => {
+  const stores = await prisma.store.findMany({
+    where: { latitude: { not: null }, longitude: { not: null } },
+    select: { owner_id: true, latitude: true, longitude: true, radius_sewa_km: true },
+  });
+  const reachByOwner = new Map(stores.map((store) => [store.owner_id, rentalReach(store, buyer)]));
+
+  const conditions: Prisma.ProductWhereInput[] = [where];
+  if (onlyReachable) {
+    const reachableOwners = stores
+      .filter((store) => reachByOwner.get(store.owner_id)?.dalam_jangkauan_sewa)
+      .map((store) => store.owner_id);
+    conditions.push({
+      owner_id: { in: reachableOwners },
+      stok_sewa: { gt: 0 },
+      harga_sewa_per_hari: { not: null },
+    });
+  }
+
+  const candidates = await prisma.product.findMany({
+    where: { AND: conditions },
+    select: { product_id: true, owner_id: true },
+    // Urutan awal terbaru dulu; sort di bawah stabil, jadi jarak yang sama tetap terbaru dulu
+    orderBy: { created_at: "desc" },
+  });
+  // Toko tanpa titik lokasi ditaruh paling akhir
+  const distanceOf = (ownerId: string) => reachByOwner.get(ownerId)?.jarak_km ?? Infinity;
+  candidates.sort((a, b) => distanceOf(a.owner_id) - distanceOf(b.owner_id));
+
+  const pageIds = candidates.slice(skip, skip + take).map((product) => product.product_id);
+  const pageProducts = await prisma.product.findMany({
+    where: { product_id: { in: pageIds } },
+    include: productListInclude,
+  });
+  const byId = new Map(pageProducts.map((product) => [product.product_id, product]));
+
+  return {
+    // Produk bisa saja terhapus di antara dua query; lewati saja
+    products: pageIds.flatMap((id) => byId.get(id) ?? []),
+    total: candidates.length,
+  };
+};
 
 // Get all products with filtering
 // Non-admin viewers only see published products
@@ -49,6 +149,7 @@ export const getAllProducts = async (
     limit = 10,
     search,
     kategori,
+    provinsi,
     kota,
     min_price_sewa,
     max_price_sewa,
@@ -56,6 +157,8 @@ export const getAllProducts = async (
     max_price_jual,
     status,
     owner_id,
+    buyer,
+    dalam_jangkauan = false,
   } = filters;
 
   const { currentPage, take, skip } = getPagination(page, limit);
@@ -74,9 +177,16 @@ export const getAllProducts = async (
     where.kategori = { equals: kategori, mode: "insensitive" };
   }
 
-  // Filter by city
-  if (kota) {
-    where.kota = { equals: kota, mode: "insensitive" };
+  // Filter by store location
+  if (provinsi || kota) {
+    where.owner = {
+      store: {
+        is: {
+          ...(provinsi && { provinsi: { equals: provinsi, mode: "insensitive" } }),
+          ...(kota && { kota: { equals: kota, mode: "insensitive" } }),
+        },
+      },
+    };
   }
 
   // Filter by rental price range
@@ -107,46 +217,36 @@ export const getAllProducts = async (
     where.owner_id = owner_id;
   }
 
-  // Kunci cache dari query akhir, jadi tampilan admin & publik otomatis terpisah
-  const cacheKey = `list:${hashCacheKey({ where, skip, take })}`;
-  const [products, totalProducts] = await getCachedProducts(cacheKey, () =>
-    Promise.all([
-      prisma.product.findMany({
-        where,
-        include: {
-          owner: {
-            select: {
-              user_id: true,
-              name: true,
-              fullname: true,
-              store: { select: storeSummarySelect },
-            },
-          },
-          reviews: {
-            select: {
-              review_id: true,
-              rating: true,
-              comment: true,
-              created_at: true,
-              user: {
-                select: {
-                  name: true,
-                  fullname: true,
-                },
-              },
-            },
-          },
-        },
-        orderBy: { created_at: "desc" },
-        skip,
-        take,
-      }),
-      prisma.product.count({ where }),
-    ])
-  );
+  let products;
+  let totalProducts;
+  if (buyer) {
+    // Tidak di-cache: urutannya berbeda untuk setiap lokasi pembeli
+    ({ products, total: totalProducts } = await getProductsNearBuyer(
+      where,
+      buyer,
+      dalam_jangkauan,
+      skip,
+      take
+    ));
+  } else {
+    // Kunci cache dari query akhir, jadi tampilan admin & publik otomatis terpisah
+    const cacheKey = `list:${hashCacheKey({ where, skip, take })}`;
+    [products, totalProducts] = await getCachedProducts(cacheKey, () =>
+      Promise.all([
+        prisma.product.findMany({
+          where,
+          include: productListInclude,
+          orderBy: { created_at: "desc" },
+          skip,
+          take,
+        }),
+        prisma.product.count({ where }),
+      ])
+    );
+  }
 
   return {
-    products,
+    products: products.map((product) => withRentalReach(product, buyer)),
     meta: {
       total: totalProducts,
       page: currentPage,
@@ -199,7 +299,11 @@ const loadProductDetail = (id: string) =>
 
 // Get product by ID
 // Non-published products are only visible to their owner or an admin
-export const getProductById = async (id: string, viewer?: AuthUser) => {
+export const getProductById = async (
+  id: string,
+  viewer?: AuthUser,
+  buyer?: Coordinates
+) => {
   // Yang di-cache data mentahnya; cek visibilitas di bawah tetap per viewer
   const product = await getCachedProducts(`detail:${id}`, () =>
     loadProductDetail(id)
@@ -212,7 +316,8 @@ export const getProductById = async (id: string, viewer?: AuthUser) => {
     throw new NotFoundError("Product not found");
   }
 
-  return product;
+  // Jarak dihitung setelah cache, karena berbeda untuk setiap pembeli
+  return withRentalReach(product, buyer);
 };
 
 // Create new product
@@ -235,7 +340,6 @@ export const createProduct = async (productData: CreateProductData) => {
       deskripsi: productData.deskripsi,
       kategori: productData.kategori,
       gambar: productData.gambar,
-      kota: productData.kota,
       stok_sewa: productData.stok_sewa,
       stok_jual: productData.stok_jual,
       harga_sewa_per_hari: productData.harga_sewa_per_hari,
@@ -261,10 +365,11 @@ export const createProduct = async (productData: CreateProductData) => {
   return product;
 };
 
-// Update existing product
+// Update existing product.
 export const updateProduct = async (
   id: string,
-  productData: Prisma.ProductUpdateInput,
+  productData: Prisma.ProductUpdateManyMutationInput,
+  expectedUpdatedAt: Date,
   userId: string,
   userRole: string
 ) => {
@@ -284,9 +389,18 @@ export const updateProduct = async (
     "Unauthorized to update this product"
   );
 
-  const updatedProduct = await prisma.product.update({
-    where: { product_id: id },
+  const { count } = await prisma.product.updateMany({
+    where: { product_id: id, updated_at: expectedUpdatedAt },
     data: productData,
+  });
+  if (count === 0) {
+    throw new ConflictError(
+      "Product has changed since you opened it. Reload to see the latest data."
+    );
+  }
+
+  const updatedProduct = await prisma.product.findUniqueOrThrow({
+    where: { product_id: id },
     include: {
       owner: {
         select: {

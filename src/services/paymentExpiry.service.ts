@@ -23,7 +23,6 @@ type OverdueTransaction = {
   amount: CreateNotificationInput["amount"]; // nominal yang ditagih
 };
 
-// Cancel one overdue unpaid rental and restore its rental stock.
 // Mengembalikan false kalau ternyata sudah dibayar/dibatalkan/belum lewat tenggat.
 const expireRental = (rental: OverdueTransaction, now: Date) =>
   prisma.$transaction(async (tx) => {
@@ -33,11 +32,6 @@ const expireRental = (rental: OverdueTransaction, now: Date) =>
       data: { status: "cancelled" },
     });
     if (count === 0) return false;
-
-    await tx.product.update({
-      where: { product_id: rental.product_id },
-      data: { stok_sewa: { increment: 1 } },
-    });
 
     await resolvePaymentNotifications({ rental_transaction_id: rental.id }, tx);
 
@@ -131,7 +125,7 @@ export const expireRentalById = async (id: string, now = new Date()) => {
   });
   if (!rental) return false;
   const expired = await expireRental(toOverdueRental(rental), now);
-  if (expired) await invalidateProductCache(); // stok dikembalikan
+  if (expired) await invalidateProductCache(); // jadwal sewa di detail produk berubah
   return expired;
 };
 

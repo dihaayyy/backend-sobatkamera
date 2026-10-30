@@ -150,3 +150,11 @@ export const complaintLimiter = rateLimit({
   key: byUser,
   message: "Too many complaints, please try again later",
 });
+// Geocoding diteruskan ke Nominatim yang punya batas pemakaian sendiri
+export const geocodeLimiter = rateLimit({
+  name: "geocode",
+  windowSeconds: 60,
+  max: 20,
+  key: byUser,
+  message: "Too many location lookups, please wait a moment",
+});
