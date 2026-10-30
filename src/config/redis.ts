@@ -3,15 +3,8 @@ import { isProduction } from "./security.js";
 
 // Lokal: Memurai/Redis di localhost. Production: isi REDIS_URL (mis. rediss://... dari Upstash).
 const DEFAULT_DEV_URL = "redis://localhost:6379";
-// Dipakai juga oleh BullMQ (src/queues/connection.ts) dengan koneksi terpisah
 export const redisUrl = process.env.REDIS_URL || (isProduction ? undefined : DEFAULT_DEV_URL);
 
-// Perilaku saat Redis mati:
-// - Perintah langsung gagal (tidak antre & tidak menggantung request), karena
-//   enableOfflineQueue=false dan maxRetriesPerRequest=1.
-// - Pemakai menentukan sendiri: rate limiting boleh tetap jalan tanpa batas (fail-open),
-//   OTP harus ditolak sementara (fail-closed).
-// - ioredis terus mencoba menyambung ulang di belakang layar.
 const createClient = (url: string) => {
   const client = new Redis(url, {
     enableOfflineQueue: false,

@@ -20,8 +20,48 @@ export const byUser = (req: Request) => req.user?.userId;
 export const byEmail = (req: Request) =>
   typeof req.body?.email === "string" ? req.body.email.trim().toLowerCase() : null;
 
-// Rate limiter fixed-window di Redis: INCR per jendela waktu.
-// Fail-open: kalau Redis mati atau error, request tetap dilayani tanpa batas.
+const MAX_MEMORY_KEYS = 50_000;
+const CLEANUP_INTERVAL_MS = 60_000;
+
+const memoryCounts = new Map<string, { count: number; expiresAt: number }>();
+
+const removeExpiredMemoryKeys = () => {
+  const now = Date.now();
+  for (const [memoryKey, entry] of memoryCounts) {
+    if (entry.expiresAt <= now) memoryCounts.delete(memoryKey);
+  }
+};
+
+setInterval(removeExpiredMemoryKeys, CLEANUP_INTERVAL_MS).unref();
+
+const incrementInMemory = (memoryKey: string, expiresAt: number) => {
+  const entry = memoryCounts.get(memoryKey);
+  if (entry && entry.expiresAt > Date.now()) {
+    entry.count += 1;
+    return entry.count;
+  }
+
+  if (!entry && memoryCounts.size >= MAX_MEMORY_KEYS) {
+    removeExpiredMemoryKeys();
+    if (memoryCounts.size >= MAX_MEMORY_KEYS) {
+      const oldestKey = memoryCounts.keys().next().value;
+      if (oldestKey !== undefined) memoryCounts.delete(oldestKey);
+    }
+  }
+
+  memoryCounts.set(memoryKey, { count: 1, expiresAt });
+  return 1;
+};
+
+const incrementInRedis = async (redisKey: string, windowSeconds: number) => {
+  const results = await redis!
+    .multi()
+    .incr(redisKey)
+    .expire(redisKey, windowSeconds)
+    .exec();
+  return Number(results?.[0]?.[1] ?? 0);
+};
+
 export const rateLimit = ({
   name,
   windowSeconds,
@@ -31,40 +71,38 @@ export const rateLimit = ({
 }: RateLimitOptions) => {
   return async (req: Request, res: Response, next: NextFunction) => {
     const identity = key(req);
-    if (!identity || !redis || !isRedisReady()) return next();
+    if (!identity) return next();
 
     const window = Math.floor(Date.now() / 1000 / windowSeconds);
-    const redisKey = `rl:${name}:${identity}:${window}`;
+    const counterKey = `rl:${name}:${identity}:${window}`;
+    const windowEndsAt = (window + 1) * windowSeconds * 1000;
 
-    try {
-      const results = await redis
-        .multi()
-        .incr(redisKey)
-        .expire(redisKey, windowSeconds)
-        .exec();
-      const count = Number(results?.[0]?.[1] ?? 0);
-
-      const resetSeconds = (window + 1) * windowSeconds - Math.floor(Date.now() / 1000);
-      res.setHeader("RateLimit-Limit", String(max));
-      res.setHeader("RateLimit-Remaining", String(Math.max(0, max - count)));
-      res.setHeader("RateLimit-Reset", String(resetSeconds));
-
-      if (count > max) {
-        res.setHeader("Retry-After", String(resetSeconds));
-        return response.error(res, message, 429);
+    let count: number;
+    if (redis && isRedisReady()) {
+      try {
+        count = await incrementInRedis(counterKey, windowSeconds);
+      } catch (error) {
+        console.error(`[rate-limit] ${name} using memory:`, (error as Error).message);
+        count = incrementInMemory(counterKey, windowEndsAt);
       }
-    } catch (error) {
-      console.error(`[rate-limit] ${name} skipped:`, (error as Error).message);
+    } else {
+      count = incrementInMemory(counterKey, windowEndsAt);
+    }
+
+    const resetSeconds = Math.ceil((windowEndsAt - Date.now()) / 1000);
+    res.setHeader("RateLimit-Limit", String(max));
+    res.setHeader("RateLimit-Remaining", String(Math.max(0, max - count)));
+    res.setHeader("RateLimit-Reset", String(resetSeconds));
+
+    if (count > max) {
+      res.setHeader("Retry-After", String(resetSeconds));
+      return response.error(res, message, 429);
     }
 
     next();
   };
 };
 
-// ---- Batas yang dipakai di route ----
-
-// Semua request API per IP. Cukup longgar untuk polling navbar (±6 request/menit per tab)
-// dan beberapa pengguna di balik satu IP (kampus/kantor).
 export const globalLimiter = rateLimit({
   name: "global",
   windowSeconds: 15 * 60,
@@ -72,7 +110,6 @@ export const globalLimiter = rateLimit({
   key: byIp,
 });
 
-// Login: per IP dan per email (melawan tebak password ke satu akun dari banyak IP)
 export const loginIpLimiter = rateLimit({
   name: "login-ip",
   windowSeconds: 15 * 60,
@@ -96,7 +133,6 @@ export const registerLimiter = rateLimit({
   message: "Too many registrations from this IP, please try again later",
 });
 
-// Kirim OTP memakan kuota email: per IP dan per email
 export const requestOtpIpLimiter = rateLimit({
   name: "otp-request-ip",
   windowSeconds: 60 * 60,
@@ -112,7 +148,6 @@ export const requestOtpEmailLimiter = rateLimit({
   message: "Too many OTP requests for this email, please try again later",
 });
 
-// Verifikasi OTP per IP; batas 5 percobaan per kode ada di otp.service
 export const verifyOtpLimiter = rateLimit({
   name: "otp-verify-ip",
   windowSeconds: 15 * 60,
@@ -121,7 +156,6 @@ export const verifyOtpLimiter = rateLimit({
   message: "Too many verification attempts, please try again later",
 });
 
-// Anti-spam (setelah authenticateToken, dihitung per user)
 export const chatMessageLimiter = rateLimit({
   name: "chat-message",
   windowSeconds: 60,
@@ -150,7 +184,7 @@ export const complaintLimiter = rateLimit({
   key: byUser,
   message: "Too many complaints, please try again later",
 });
-// Geocoding diteruskan ke Nominatim yang punya batas pemakaian sendiri
+
 export const geocodeLimiter = rateLimit({
   name: "geocode",
   windowSeconds: 60,
