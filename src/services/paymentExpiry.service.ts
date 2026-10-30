@@ -1,3 +1,4 @@
+import type { Prisma } from "@prisma/client";
 import prisma from "../config/prisma.js";
 import {
   createNotification,
@@ -5,6 +6,7 @@ import {
   type CreateNotificationInput,
 } from "./notification.service.js";
 import { invalidateProductCache } from "./productCache.service.js";
+import { rentalAmountDue } from "../utils/payment.js";
 
 // Transaksi yang masih menunggu konfirmasi, belum dibayar, dan tenggatnya sudah lewat.
 // Transaksi "confirmed" tidak disentuh karena pemilik sudah menerima pesanannya.
@@ -18,7 +20,7 @@ type OverdueTransaction = {
   id: string;
   user_id: string;
   product_id: string;
-  total_harga: CreateNotificationInput["amount"];
+  amount: CreateNotificationInput["amount"]; // nominal yang ditagih
 };
 
 // Cancel one overdue unpaid rental and restore its rental stock.
@@ -45,7 +47,7 @@ const expireRental = (rental: OverdueTransaction, now: Date) =>
         product_id: rental.product_id,
         type: "payment_expired",
         transaction_type: "sewa",
-        amount: rental.total_harga,
+        amount: rental.amount,
         rental_transaction_id: rental.id,
       },
       tx
@@ -78,7 +80,7 @@ const expireSale = (sale: OverdueTransaction, now: Date) =>
         product_id: sale.product_id,
         type: "payment_expired",
         transaction_type: "beli",
-        amount: sale.total_harga,
+        amount: sale.amount,
         sale_transaction_id: sale.id,
       },
       tx
@@ -92,6 +94,7 @@ const rentalSelect = {
   user_id: true,
   product_id: true,
   total_harga: true,
+  deposit_amount: true,
 } as const;
 
 const saleSelect = {
@@ -101,6 +104,24 @@ const saleSelect = {
   total_harga: true,
 } as const;
 
+type RentalRow = Prisma.RentalTransactionGetPayload<{ select: typeof rentalSelect }>;
+type SaleRow = Prisma.SaleTransactionGetPayload<{ select: typeof saleSelect }>;
+
+// Tagihan sewa = biaya sewa + deposit
+const toOverdueRental = (rental: RentalRow): OverdueTransaction => ({
+  id: rental.rental_transaction_id,
+  user_id: rental.user_id,
+  product_id: rental.product_id,
+  amount: rentalAmountDue(rental),
+});
+
+const toOverdueSale = (sale: SaleRow): OverdueTransaction => ({
+  id: sale.sale_transaction_id,
+  user_id: sale.user_id,
+  product_id: sale.product_id,
+  amount: sale.total_harga,
+});
+
 // ---- Dipanggil job tertunda (satu transaksi, tepat saat tenggat lewat) ----
 
 export const expireRentalById = async (id: string, now = new Date()) => {
@@ -109,7 +130,7 @@ export const expireRentalById = async (id: string, now = new Date()) => {
     select: rentalSelect,
   });
   if (!rental) return false;
-  const expired = await expireRental({ ...rental, id: rental.rental_transaction_id }, now);
+  const expired = await expireRental(toOverdueRental(rental), now);
   if (expired) await invalidateProductCache(); // stok dikembalikan
   return expired;
 };
@@ -120,7 +141,7 @@ export const expireSaleById = async (id: string, now = new Date()) => {
     select: saleSelect,
   });
   if (!sale) return false;
-  const expired = await expireSale({ ...sale, id: sale.sale_transaction_id }, now);
+  const expired = await expireSale(toOverdueSale(sale), now);
   if (expired) await invalidateProductCache(); // stok dikembalikan
   return expired;
 };
@@ -153,13 +174,13 @@ export const expireOverduePayments = async (now = new Date()) => {
 
   const [expiredRentals, expiredSales] = await Promise.all([
     expireAll(
-      rentals.map((rental) => ({ ...rental, id: rental.rental_transaction_id })),
+      rentals.map(toOverdueRental),
       expireRental,
       "rental",
       now
     ),
     expireAll(
-      sales.map((sale) => ({ ...sale, id: sale.sale_transaction_id })),
+      sales.map(toOverdueSale),
       expireSale,
       "sale",
       now

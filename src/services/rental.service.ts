@@ -15,7 +15,7 @@ import type {
   CreateRentalInput,
   UpdateRentalInput,
 } from "../models/rental.model.js";
-import { getPaymentDeadline } from "../utils/payment.js";
+import { getPaymentDeadline, rentalAmountDue } from "../utils/payment.js";
 import {
   cancelPaymentExpiry,
   rescheduleRentalReminder,
@@ -312,7 +312,7 @@ export const createRental = async (
           type: "payment_deadline",
           transaction_type: "sewa",
           deadline: paymentDeadline,
-          amount: rental.total_harga,
+          amount: rentalAmountDue(rental),
           rental_transaction_id: rental.rental_transaction_id,
         },
         tx,
@@ -797,7 +797,8 @@ export const markRentalAsPaid = async (id: string) => {
   const paidRental = await prisma.$transaction(async (tx) => {
     const updatedRental = await tx.rentalTransaction.update({
       where: { rental_transaction_id: id },
-      data: { paid_at: new Date() },
+      // Deposit dibayar bersama biaya sewa
+      data: { paid_at: new Date(), deposit_status: "paid" },
     });
 
     await resolvePaymentNotifications({ rental_transaction_id: id }, tx);

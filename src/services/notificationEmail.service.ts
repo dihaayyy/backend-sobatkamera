@@ -68,7 +68,11 @@ export const buildNotificationEmail = async (notificationId: string) => {
         heading: "Segera selesaikan pembayaran",
         paragraphs: [
           greeting,
-          `Pesanan ${kind} untuk ${product} menunggu pembayaran sebesar ${formatRupiah(notification.amount)}.`,
+          `Pesanan ${kind} untuk ${product} menunggu pembayaran sebesar ${formatRupiah(notification.amount)}${
+            notification.transaction_type === "sewa"
+              ? " (termasuk deposit yang dikembalikan setelah barang kembali)"
+              : ""
+          }.`,
           notification.deadline
             ? `Bayar sebelum ${formatDateTime(notification.deadline)} WIB. Lewat dari itu, pesanan dibatalkan otomatis.`
             : "Pesanan akan dibatalkan otomatis kalau tidak dibayar tepat waktu.",

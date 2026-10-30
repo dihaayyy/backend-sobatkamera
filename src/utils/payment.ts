@@ -1,3 +1,5 @@
+import type { Prisma } from "@prisma/client";
+
 // Batas waktu pembayaran sejak transaksi dibuat
 export const PAYMENT_DEADLINE_HOURS = 24;
 
@@ -13,3 +15,13 @@ export const getPaymentDeadline = (paymentMethod?: string | null) => {
   }
   return new Date(Date.now() + PAYMENT_DEADLINE_HOURS * 60 * 60 * 1000);
 };
+
+// Yang ditagih ke penyewa: biaya sewa + deposit (deposit dikembalikan setelah barang kembali).
+// total_harga sendiri tetap biaya sewa saja.
+export const rentalAmountDue = (rental: {
+  total_harga: Prisma.Decimal;
+  deposit_amount: Prisma.Decimal | null;
+}) =>
+  rental.deposit_amount
+    ? rental.total_harga.add(rental.deposit_amount)
+    : rental.total_harga;

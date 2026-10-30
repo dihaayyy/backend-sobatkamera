@@ -4,13 +4,22 @@ import dotenv from "dotenv";
 dotenv.config();
 
 // Create transporter with your email service configuration
-const transporter = nodemailer.createTransport({
-  service: "gmail",
-  auth: {
-    user: process.env.EMAIL_USER,
-    pass: process.env.EMAIL_PASS,
-  },
-});
+const transporter = process.env.SMTP_HOST
+  ? nodemailer.createTransport({
+      host: process.env.SMTP_HOST,
+      port: Number(process.env.SMTP_PORT),
+      auth: {
+        user: process.env.EMAIL_USER,
+        pass: process.env.EMAIL_PASS,
+      },
+    })
+  : nodemailer.createTransport({
+      service: "gmail",
+      auth: {
+        user: process.env.EMAIL_USER,
+        pass: process.env.EMAIL_PASS,
+      },
+    });
 
 // MAIL_DRY_RUN=true: email hanya ditulis ke log (untuk development/pengujian)
 const isDryRun = () => process.env.MAIL_DRY_RUN === "true";
@@ -19,10 +28,15 @@ type MailOptions = Parameters<typeof transporter.sendMail>[0];
 
 const deliver = async (mailOptions: MailOptions) => {
   if (isDryRun()) {
-    console.log(`[mail:dry-run] to=${mailOptions.to} subject="${mailOptions.subject}"`);
+    console.log(
+      `[mail:dry-run] to=${mailOptions.to} subject="${mailOptions.subject}"`,
+    );
     return { messageId: "dry-run" };
   }
-  return transporter.sendMail(mailOptions);
+  const info = await transporter.sendMail(mailOptions);
+  const preview = nodemailer.getTestMessageUrl(info);
+  if (preview) console.log(`[mail:preview] ${preview}`);
+  return info;
 };
 
 const sender = () => ({
@@ -49,7 +63,7 @@ export type NotificationEmailContent = {
 // Email notifikasi sederhana (status pesanan, tenggat, pembatalan)
 export const sendNotificationEmail = async (
   userEmail: string,
-  { subject, heading, paragraphs, cta }: NotificationEmailContent
+  { subject, heading, paragraphs, cta }: NotificationEmailContent,
 ) => {
   const body = paragraphs.map((text) => `<p>${escapeHtml(text)}</p>`).join("");
   const button = cta
@@ -73,7 +87,12 @@ export const sendNotificationEmail = async (
         </div>
       </div>
     `,
-    text: [heading, "", ...paragraphs, cta ? `\n${cta.label}: ${cta.url}` : ""].join("\n"),
+    text: [
+      heading,
+      "",
+      ...paragraphs,
+      cta ? `\n${cta.label}: ${cta.url}` : "",
+    ].join("\n"),
   });
   return { success: true, messageId: info.messageId };
 };
@@ -82,7 +101,7 @@ export const sendNotificationEmail = async (
 export const sendOTPEmail = async (
   userEmail: string,
   userName: string,
-  otp: string
+  otp: string,
 ) => {
   try {
     const mailOptions = {
