@@ -368,8 +368,13 @@ export const cancelSale = async (
     "Orders can only be cancelled by the buyer before the store confirms them"
   );
 
-  // Start transaction to cancel sale and restore stock
-  const result = await prisma.$transaction(async (tx) => {
+  await cancelSaleTransaction(id, sale.product_id);
+
+  return prisma.saleTransaction.findUniqueOrThrow({ where: { sale_transaction_id: id } });
+};
+
+const cancelSaleTransaction = async (id: string, productId: string) => {
+  await prisma.$transaction(async (tx) => {
     // Soft cancel (status "cancelled"), sama seperti pembatalan otomatis, supaya pesanan
     // tetap ada di riwayat pembeli. Update bersyarat: kalau ada permintaan batal lain
     // yang lebih cepat, count = 0 dan stok tidak dikembalikan dua kali.
@@ -387,20 +392,16 @@ export const cancelSale = async (
     // increment dihitung oleh database (stok_jual = stok_jual + 1), bukan dari nilai
     // yang dibaca di awal fungsi, supaya tidak menimpa perubahan stok yang terjadi di antaranya
     await tx.product.update({
-      where: { product_id: sale.product_id },
+      where: { product_id: productId },
       data: { stok_jual: { increment: 1 } },
     });
 
     // Pengingat "segera bayar" tidak relevan lagi
     await resolvePaymentNotifications({ sale_transaction_id: id }, tx);
-
-    return tx.saleTransaction.findUniqueOrThrow({ where: { sale_transaction_id: id } });
   });
 
   await cancelPaymentExpiry("sale", id);
   await invalidateProductCache();
-
-  return result;
 };
 
 // Get user's purchase history
@@ -605,9 +606,20 @@ export const updateSaleStatus = async (
     throw new NotFoundError("Sale transaction not found");
   }
 
-  const updatedSale = await prisma.saleTransaction.update({
+  if (status === "cancelled") {
+    await cancelSaleTransaction(id, sale.product_id);
+  } else {
+    const { count } = await prisma.saleTransaction.updateMany({
+      where: { sale_transaction_id: id, status: { notIn: ["completed", "cancelled"] } },
+      data: { status },
+    });
+    if (count === 0) {
+      throw new BadRequestError("Completed or cancelled sales cannot change status");
+    }
+  }
+
+  const updatedSale = await prisma.saleTransaction.findUniqueOrThrow({
     where: { sale_transaction_id: id },
-    data: { status },
     include: {
       user: {
         select: {

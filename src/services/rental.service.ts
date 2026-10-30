@@ -526,9 +526,37 @@ export const cancelRental = async (
     "Orders can only be cancelled by the buyer before the store confirms them",
   );
 
-  const cancelledRental = await prisma.$transaction(async (tx) => {
-    // Update bersyarat: cek status & ubah status terjadi dalam satu query,
-    // jadi dua permintaan batal yang bersamaan hanya diproses sekali
+  await cancelRentalTransaction(id, rental.deposit_status);
+
+  return prisma.rentalTransaction.findUniqueOrThrow({
+    where: { rental_transaction_id: id },
+    include: {
+      user: {
+        select: {
+          user_id: true,
+          name: true,
+          fullname: true,
+          email: true,
+        },
+      },
+      product: {
+        include: {
+          owner: {
+            select: {
+              user_id: true,
+              name: true,
+              fullname: true,
+              email: true,
+            },
+          },
+        },
+      },
+    },
+  });
+};
+
+const cancelRentalTransaction = async (id: string, depositStatus: DepositStatus) => {
+  await prisma.$transaction(async (tx) => {
     const { count } = await tx.rentalTransaction.updateMany({
       where: {
         rental_transaction_id: id,
@@ -536,8 +564,7 @@ export const cancelRental = async (
       },
       data: {
         status: "cancelled",
-        deposit_status:
-          rental.deposit_status === "paid" ? "refunded" : "pending",
+        deposit_status: depositStatus === "paid" ? "refunded" : "pending",
       },
     });
     if (count === 0) {
@@ -545,39 +572,10 @@ export const cancelRental = async (
     }
 
     await resolvePaymentNotifications({ rental_transaction_id: id }, tx);
-
-    // Unit sewa otomatis tersedia lagi: sewa "cancelled" tidak dihitung saat cek ketersediaan
-    return tx.rentalTransaction.findUniqueOrThrow({
-      where: { rental_transaction_id: id },
-      include: {
-        user: {
-          select: {
-            user_id: true,
-            name: true,
-            fullname: true,
-            email: true,
-          },
-        },
-        product: {
-          include: {
-            owner: {
-              select: {
-                user_id: true,
-                name: true,
-                fullname: true,
-                email: true,
-              },
-            },
-          },
-        },
-      },
-    });
   });
 
   await cancelPaymentExpiry("rental", id);
   await invalidateProductCache();
-
-  return cancelledRental;
 };
 
 // Get user's rental history
@@ -701,9 +699,20 @@ export const updateRentalStatus = async (
     throw new NotFoundError("Rental transaction not found");
   }
 
-  const updatedRental = await prisma.rentalTransaction.update({
+  if (status === "cancelled") {
+    await cancelRentalTransaction(id, rental.deposit_status);
+  } else {
+    const { count } = await prisma.rentalTransaction.updateMany({
+      where: { rental_transaction_id: id, status: { in: ACTIVE_RENTAL_STATUSES } },
+      data: { status },
+    });
+    if (count === 0) {
+      throw new BadRequestError("Completed or cancelled rentals cannot change status");
+    }
+  }
+
+  const updatedRental = await prisma.rentalTransaction.findUniqueOrThrow({
     where: { rental_transaction_id: id },
-    data: { status },
     include: {
       user: {
         select: {

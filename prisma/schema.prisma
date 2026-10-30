@@ -85,6 +85,10 @@ model RentalTransaction {
   // Relasi: Transaksi ini untuk satu Product
   product    Product   @relation(fields: [product_id], references: [product_id])
   product_id String    @map("product_id") 
+
+  @@index([user_id, created_at])
+  @@index([product_id, status])
+  @@index([status, payment_deadline])
 }
 
 model SaleTransaction {
@@ -108,6 +112,10 @@ model SaleTransaction {
   // Relasi: Transaksi ini untuk satu Product
   product    Product   @relation(fields: [product_id], references: [product_id])
   product_id String    @map("product_id") 
+
+  @@index([user_id, created_at])
+  @@index([product_id, status])
+  @@index([status, payment_deadline])
 }
 
 model Review {
