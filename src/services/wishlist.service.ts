@@ -19,8 +19,11 @@ const wishlistInclude = {
           user_id: true,
           name: true,
           fullname: true,
+          store: { select: { nama_toko: true, kota: true } },
         },
       },
+      // Rata-rata rating di kartu produk
+      reviews: { select: { rating: true } },
     },
   },
 };
@@ -83,6 +86,14 @@ export const removeFromWishlist = async (productId: string, userId: string) => {
   if (result.count === 0) {
     throw new NotFoundError("Product is not in wishlist");
   }
+};
+
+export const getWishlistProductIds = async (userId: string) => {
+  const items = await prisma.wishlistItem.findMany({
+    where: { user_id: userId },
+    select: { product_id: true },
+  });
+  return items.map((item) => item.product_id);
 };
 
 // Check whether a product is in the user's wishlist (untuk tombol hati di halaman produk)

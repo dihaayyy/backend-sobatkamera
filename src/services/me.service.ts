@@ -3,7 +3,7 @@ import { getUserConversations } from "./chat.service.js";
 import { getUserComplaints } from "./complaint.service.js";
 import { getPendingReviews } from "./review.service.js";
 import { getCart } from "./cart.service.js";
-import { getWishlist } from "./wishlist.service.js";
+import { getWishlist, getWishlistProductIds } from "./wishlist.service.js";
 import { getMyStore } from "./store.service.js";
 
 // Jumlah item yang ditampilkan di dropdown navbar
@@ -30,6 +30,7 @@ export const getMySummary = async (userId: string) => {
     pending_reviews,
     cart,
     wishlist,
+    wishlist_ids,
     store,
   ] = await Promise.all([
       loadSection("notifications", () =>
@@ -42,6 +43,7 @@ export const getMySummary = async (userId: string) => {
       loadSection("pending_reviews", () => getPendingReviews(userId)),
       loadSection("cart", () => getCart(userId)),
       loadSection("wishlist", () => getWishlist(userId, { limit: NAVBAR_LIMIT })),
+      loadSection("wishlist_ids", () => getWishlistProductIds(userId)),
       // Menentukan menu "Buka Toko" / "Toko Saya" di navbar
       loadSection("store", () => getMyStore(userId)),
     ]);
@@ -53,6 +55,7 @@ export const getMySummary = async (userId: string) => {
     pending_reviews,
     cart,
     wishlist,
+    wishlist_ids,
     store,
   };
 };
