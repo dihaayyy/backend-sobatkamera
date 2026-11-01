@@ -21,9 +21,9 @@ export const sendMessageSchema = z.object({
     .max(2000, "Message must be at most 2000 characters"),
 });
 
-// Schema for message query parameters
+// Schema for message query parameters.
 export const messageQuerySchema = z.object({
-  page: z.string().transform(Number).default(1),
+  before: z.string().min(1).optional(),
   limit: z.string().transform(Number).default(30),
 });
 

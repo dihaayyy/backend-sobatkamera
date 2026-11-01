@@ -50,6 +50,7 @@ export const buildNotificationEmail = async (notificationId: string) => {
   const greeting = `Halo ${name},`;
 
   let content: NotificationEmailContent;
+  let cta = frontendCta("Buka SobatKamera");
   switch (notification.type) {
     case "order": {
       const status = notification.order_status
@@ -127,6 +128,29 @@ export const buildNotificationEmail = async (notificationId: string) => {
         ],
       };
       break;
+    case "product_published":
+      content = {
+        subject: `${product} sudah tayang di katalog`,
+        heading: "Produkmu lolos verifikasi",
+        paragraphs: [
+          greeting,
+          `${product} sudah diverifikasi admin dan sekarang tampil di katalog SobatKamera.`,
+        ],
+      };
+      cta = frontendCta("Lihat produk", `/product/${notification.product_id}`);
+      break;
+    case "product_rejected":
+      content = {
+        subject: `${product} belum bisa ditayangkan`,
+        heading: "Produkmu perlu diperbaiki",
+        paragraphs: [
+          greeting,
+          `Admin belum bisa menayangkan ${product}${notification.note ? ` dengan alasan: "${notification.note}"` : "."}`,
+          "Perbaiki produknya dari dashboard toko. Setelah disimpan, produk otomatis diajukan ulang untuk diverifikasi.",
+        ],
+      };
+      cta = frontendCta("Perbaiki produk", `/store/products/${notification.product_id}/edit`);
+      break;
     case "rental_deadline":
       content = {
         subject: `Pengingat: kembalikan ${product}`,
@@ -144,6 +168,6 @@ export const buildNotificationEmail = async (notificationId: string) => {
 
   return {
     to: notification.user.email,
-    content: { ...content, cta: frontendCta("Buka SobatKamera") },
+    content: { ...content, cta },
   };
 };

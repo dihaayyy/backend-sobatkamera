@@ -43,7 +43,7 @@ export const getMessagesController = async (req: Request<{ id: string }>, res: R
   try {
     const query = req.query as QueryParams;
     const filters = {
-      page: query.page || 1,
+      before: query.before,
       limit: query.limit || 30,
     };
 

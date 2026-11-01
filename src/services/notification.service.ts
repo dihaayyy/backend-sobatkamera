@@ -21,7 +21,7 @@ export interface CreateNotificationInput {
   user_id: string;
   product_id: string;
   type: NotificationType;
-  transaction_type: TransactionType;
+  transaction_type: TransactionType | null; // null untuk notifikasi produk
   order_status?: FulfillmentStatus;
   deadline?: Date | null;
   amount?: Prisma.Decimal | number | null;

@@ -43,6 +43,7 @@ model Product {
   harga_sewa_per_hari   Decimal?
   harga_jual            Decimal?
   status                ProductVerificationStatus   @default(pending_verification)
+  rejection_reason      String?
   created_at            DateTime                    @default(now())
   updated_at            DateTime                    @updatedAt
 
@@ -136,8 +137,8 @@ model Review {
 model Notification {
   notification_id       String              @id @default(cuid())
   type                  NotificationType
-  transaction_type      TransactionType
-  order_status          FulfillmentStatus?  // untuk type "order"
+  transaction_type      TransactionType?    // null untuk notifikasi produk (verifikasi)
+  order_status         FulfillmentStatus?  // untuk type "order"
   deadline              DateTime?           // untuk type tenggat
   amount                Decimal?            // untuk tenggat pembayaran
   rating                Int?                // untuk type "review_received"
@@ -281,6 +282,7 @@ enum Role {
 enum ProductVerificationStatus {
   pending_verification
   published
+  rejected
 }
 
 enum DepositStatus {
@@ -317,6 +319,8 @@ enum NotificationType {
   deposit_refunded  // toko sudah mengembalikan deposit sewa
   review_received   // untuk penjual: produknya diulas
   complaint_received // untuk penjual: ada komplain atas pesanan produknya
+  product_published  // untuk penjual: produknya lolos verifikasi admin
+  product_rejected   // untuk penjual: produknya ditolak admin (alasan di "note")
 }
 
 enum ComplaintStatus {

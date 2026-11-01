@@ -81,11 +81,25 @@ export const updateProductSchema = z.object({
     .number()
     .positive("Sale price must be a positive number")
     .optional(),
-  status: z.enum(["pending_verification", "published"]).optional(),
   expected_updated_at: z.iso.datetime({
     error: "expected_updated_at must be the product's updated_at timestamp",
   }),
 });
+
+// Schema for admin verification (PUT /products/:id/status).
+export const updateProductStatusSchema = z.discriminatedUnion("status", [
+  z.object({ status: z.literal("published") }),
+  z.object({
+    status: z.literal("rejected"),
+    rejection_reason: z // wajib ada alasan untuk reject
+      .string()
+      .trim()
+      .min(10, "Rejection reason must be at least 10 characters")
+      .max(500, "Rejection reason must be at most 500 characters"),
+  }),
+], { error: () => "Status must be 'published' or 'rejected'" });
+
+export type UpdateProductStatusInput = z.infer<typeof updateProductStatusSchema>;
 
 // Schema for product query parameters
 export const productQuerySchema = z.object({
@@ -99,7 +113,7 @@ export const productQuerySchema = z.object({
   max_price_sewa: z.string().transform(Number).optional(),
   min_price_jual: z.string().transform(Number).optional(),
   max_price_jual: z.string().transform(Number).optional(),
-  status: z.enum(["pending_verification", "published"]).optional(),
+  status: z.enum(["pending_verification", "published", "rejected"]).optional(),
   owner_id: z.string().optional(),
   // Lokasi pembeli (opsional, selalu berpasangan)
   lat: z.coerce.number().min(-90).max(90).optional(),

@@ -9,6 +9,11 @@ const userSelect = {
   fullname: true,
 };
 
+const participantSelect = {
+  ...userSelect,
+  store: { select: { nama_toko: true, slug: true } },
+};
+
 const productSelect = {
   product_id: true,
   nama_kamera: true,
@@ -32,13 +37,15 @@ const getConversationForUser = async (conversationId: string, userId: string) =>
   return conversation;
 };
 
-// Get all conversations of the logged in user (sebagai pembeli maupun penjual)
+// Get all conversations of the logged in user (sebagai pembeli maupun penjual).
 export const getUserConversations = async (userId: string) => {
   const conversations = await prisma.conversation.findMany({
-    where: { OR: [{ buyer_id: userId }, { seller_id: userId }] },
+    where: {
+      OR: [{ buyer_id: userId }, { seller_id: userId, messages: { some: {} } }],
+    },
     include: {
-      buyer: { select: userSelect },
-      seller: { select: userSelect },
+      buyer: { select: participantSelect },
+      seller: { select: participantSelect },
       product: { select: productSelect },
       messages: {
         orderBy: { created_at: "desc" },
@@ -150,50 +157,61 @@ export const startConversation = async (
     return tx.conversation.findUnique({
       where: { conversation_id: conversation.conversation_id },
       include: {
-        buyer: { select: userSelect },
-        seller: { select: userSelect },
+        buyer: { select: participantSelect },
+        seller: { select: participantSelect },
         product: { select: productSelect },
       },
     });
   });
 };
 
-// Get messages in a conversation; pesan dari lawan bicara otomatis ditandai terbaca
+// Get messages in a conversation; pesan dari lawan bicara otomatis ditandai terbaca.
 export const getConversationMessages = async (
   conversationId: string,
   userId: string,
-  filters: { page?: number | string; limit?: number | string } = {}
+  filters: { before?: string; limit?: number | string } = {}
 ) => {
-  const { page = 1, limit = 30 } = filters;
+  const { before, limit = 30 } = filters;
   await getConversationForUser(conversationId, userId);
 
-  const { currentPage, take, skip } = getPagination(page, limit);
+  const { take } = getPagination(1, limit, 30);
   const where = { conversation_id: conversationId };
 
-  const [messages, total] = await Promise.all([
+  let cursorFilter = {};
+  if (before) {
+    const cursor = await prisma.message.findFirst({
+      where: { ...where, message_id: before },
+      select: { created_at: true, message_id: true },
+    });
+    if (!cursor) {
+      throw new NotFoundError("Message not found");
+    }
+    cursorFilter = {
+      OR: [
+        { created_at: { lt: cursor.created_at } },
+        { created_at: cursor.created_at, message_id: { lt: cursor.message_id } },
+      ],
+    };
+  }
+
+  const [messages] = await Promise.all([
     prisma.message.findMany({
-      where,
+      where: { ...where, ...cursorFilter },
       include: { sender: { select: userSelect } },
-      // Ambil yang terbaru dulu untuk paginasi, lalu dibalik agar urut kronologis
-      orderBy: { created_at: "desc" },
-      skip,
-      take,
+      orderBy: [{ created_at: "desc" }, { message_id: "desc" }],
+      take: take + 1,
     }),
-    prisma.message.count({ where }),
     prisma.message.updateMany({
       where: { ...where, sender_id: { not: userId }, is_read: false },
       data: { is_read: true },
     }),
   ]);
 
+  const hasMore = messages.length > take;
+
   return {
-    messages: messages.reverse(),
-    meta: {
-      total,
-      page: currentPage,
-      limit: take,
-      totalPages: Math.ceil(total / take),
-    },
+    messages: messages.slice(0, take).reverse(),
+    has_more: hasMore,
   };
 };
 

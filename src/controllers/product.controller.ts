@@ -13,6 +13,7 @@ import { response } from "../utils/response.js";
 import { sendServiceError } from "../utils/serviceError.js";
 import type { Prisma } from "@prisma/client";
 import type { Coordinates } from "../utils/geo.js";
+import type { UpdateProductStatusInput } from "../models/product.model.js";
 
 // ?lat=...&lng=... -> lokasi pembeli; diabaikan kalau tidak lengkap atau tidak valid
 const parseBuyerLocation = (query: QueryParams): Coordinates | undefined => {
@@ -203,17 +204,12 @@ export const getMyProductsController = async (req: Request, res: Response) => {
 export const updateProductStatusController = async (req: Request<{ id: string }>, res: Response) => {
   try {
     const { id } = req.params;
-    const { status } = req.body;
+    const input: UpdateProductStatusInput =
+      req.body.status === "rejected"
+        ? { status: "rejected", rejection_reason: req.body.rejection_reason.trim() }
+        : { status: "published" };
 
-    if (!["pending_verification", "published"].includes(status)) {
-      return response.error(
-        res,
-        "Invalid status. Must be 'pending_verification' or 'published'",
-        400
-      );
-    }
-
-    const product = await updateProductStatus(id, status);
+    const product = await updateProductStatus(id, input);
 
     return response.success(
       res,

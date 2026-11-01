@@ -1,4 +1,4 @@
-import type { Prisma, ProductVerificationStatus } from "@prisma/client";
+import type { Prisma, Product, ProductVerificationStatus } from "@prisma/client";
 import prisma from "../config/prisma.js";
 import { getPagination } from "../utils/pagination.js";
 import { ConflictError, NotFoundError } from "../errors/AppError.js";
@@ -11,6 +11,8 @@ import {
 } from "./productCache.service.js";
 import { assertActiveStore, storeSummarySelect } from "./store.service.js";
 import { rentalReach, type Coordinates } from "../utils/geo.js";
+import { createNotification } from "./notification.service.js";
+import type { UpdateProductStatusInput } from "../models/product.model.js";
 
 export interface ProductFilters {
   page?: number | string;
@@ -365,6 +367,18 @@ export const createProduct = async (productData: CreateProductData) => {
   return product;
 };
 
+const REVIEWED_FIELDS = ["nama_kamera", "deskripsi", "kategori", "gambar"] as const;
+
+const needsReverification = (
+  current: Pick<Product, (typeof REVIEWED_FIELDS)[number] | "status">,
+  changes: Prisma.ProductUpdateManyMutationInput
+) => {
+  if (current.status === "pending_verification") return false;
+  return REVIEWED_FIELDS.some(
+    (field) => changes[field] !== undefined && changes[field] !== current[field]
+  );
+};
+
 // Update existing product.
 export const updateProduct = async (
   id: string,
@@ -389,9 +403,15 @@ export const updateProduct = async (
     "Unauthorized to update this product"
   );
 
+  // Penjual mengubah isi yang dicek admin -> produk harus diverifikasi ulang.
+  const data: Prisma.ProductUpdateManyMutationInput = { ...productData };
+  if (userRole !== "ADMIN" && needsReverification(product, productData)) {
+    data.status = "pending_verification";
+  }
+
   const { count } = await prisma.product.updateMany({
     where: { product_id: id, updated_at: expectedUpdatedAt },
-    data: productData,
+    data,
   });
   if (count === 0) {
     throw new ConflictError(
@@ -490,32 +510,51 @@ export const getProductsByOwner = async (
   };
 };
 
-// Admin function to update product status
-export const updateProductStatus = async (
-  id: string,
-  status: ProductVerificationStatus
-) => {
-  const product = await prisma.product.findUnique({
-    where: { product_id: id },
-  });
+// Admin: tayangkan atau tolak produk (dengan alasan), lalu beri tahu penjual.
+export const updateProductStatus = async (id: string, input: UpdateProductStatusInput) => {
+  const updatedProduct = await prisma.$transaction(async (tx) => {
+    const product = await tx.product.findUnique({
+      where: { product_id: id },
+    });
 
-  if (!product) {
-    throw new NotFoundError("Product not found");
-  }
+    if (!product) {
+      throw new NotFoundError("Product not found");
+    }
 
-  const updatedProduct = await prisma.product.update({
-    where: { product_id: id },
-    data: { status },
-    include: {
-      owner: {
-        select: {
-          user_id: true,
-          name: true,
-          fullname: true,
-          email: true,
+    const rejected = input.status === "rejected";
+    const updated = await tx.product.update({
+      where: { product_id: id },
+      data: {
+        status: input.status,
+        rejection_reason: rejected ? input.rejection_reason : null,
+      },
+      include: {
+        owner: {
+          select: {
+            user_id: true,
+            name: true,
+            fullname: true,
+            email: true,
+          },
         },
       },
-    },
+    });
+
+    // Tidak kirim notifikasi kalau statusnya sama (mis. admin mengklik "Verifikasi" dua kali)
+    if (product.status !== input.status) {
+      await createNotification(
+        {
+          user_id: product.owner_id,
+          product_id: product.product_id,
+          type: rejected ? "product_rejected" : "product_published",
+          transaction_type: null,
+          note: rejected ? input.rejection_reason : undefined,
+        },
+        tx
+      );
+    }
+
+    return updated;
   });
 
   await invalidateProductCache();
