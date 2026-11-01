@@ -5,6 +5,7 @@ import {
   updateCartItem,
   removeCartItem,
   clearCart,
+  checkoutCart,
 } from "../services/cart.service.js";
 import { response } from "../utils/response.js";
 import { sendServiceError } from "../utils/serviceError.js";
@@ -36,7 +37,9 @@ export const addToCartController = async (req: Request, res: Response) => {
 // PUT: Update cart item
 export const updateCartItemController = async (req: Request<{ id: string }>, res: Response) => {
   try {
-    const item = await updateCartItem(req.params.id, req.user!.userId, req.body.rental_days);
+    const { mode, rental_days } = req.body;
+
+    const item = await updateCartItem(req.params.id, req.user!.userId, { mode, rental_days });
 
     return response.success(res, item, "Cart item updated successfully");
   } catch (error) {
@@ -63,5 +66,21 @@ export const clearCartController = async (req: Request, res: Response) => {
     return response.success(res, result, "Cart cleared successfully");
   } catch (error) {
     return sendServiceError(res, error, "Failed to clear cart");
+  }
+};
+
+// POST: Checkout selected cart items
+export const checkoutCartController = async (req: Request, res: Response) => {
+  try {
+    const { items, payment_method, shipping_address } = req.body;
+
+    const result = await checkoutCart(
+      { items, payment_method, shipping_address },
+      req.user!.userId
+    );
+
+    return response.success(res, result, "Checkout successful", 201);
+  } catch (error) {
+    return sendServiceError(res, error, "Failed to checkout cart");
   }
 };

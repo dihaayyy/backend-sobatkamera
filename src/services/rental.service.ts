@@ -2,6 +2,7 @@ import type {
   DepositStatus,
   FulfillmentStatus,
   Prisma,
+  Product,
   TransactionStatus,
 } from "@prisma/client";
 import prisma from "../config/prisma.js";
@@ -230,21 +231,12 @@ export const getRentalById = async (id: string) => {
   return rental;
 };
 
-// Create new rental transaction
-export const createRental = async (
-  rentalData: CreateRentalInput,
-  userId: string,
-) => {
-  // Validate product exists and has rental stock
-  const product = await prisma.product.findUnique({
-    where: { product_id: rentalData.product_id },
-    include: { owner: true },
-  });
+type RentableProduct = Pick<
+  Product,
+  "product_id" | "owner_id" | "status" | "stok_sewa" | "harga_sewa_per_hari"
+>;
 
-  if (!product) {
-    throw new NotFoundError("Product not found");
-  }
-
+export const assertRentable = (product: RentableProduct, userId: string) => {
   if (product.status !== "published") {
     throw new BadRequestError("Product is not available for rental");
   }
@@ -261,96 +253,141 @@ export const createRental = async (
   if (product.owner_id === userId) {
     throw new BadRequestError("You cannot rent your own product");
   }
+};
+
+export const insertRental = async (
+  tx: Prisma.TransactionClient,
+  params: {
+    product: RentableProduct;
+    userId: string;
+    start: Date;
+    end: Date;
+    paymentMethod?: string | null;
+    depositAmount?: number;
+  },
+) => {
+  const { product, userId, start, end } = params;
 
   // Calculate rental duration and total price
-  const startDate = new Date(rentalData.tanggal_mulai);
-  const endDate = new Date(rentalData.tanggal_selesai);
   const rentalDays = Math.ceil(
-    (endDate.getTime() - startDate.getTime()) / (1000 * 60 * 60 * 24),
+    (end.getTime() - start.getTime()) / (1000 * 60 * 60 * 24),
   );
   const totalHarga = Number(product.harga_sewa_per_hari) * rentalDays;
+  const paymentDeadline = getPaymentDeadline(params.paymentMethod);
 
-  const paymentDeadline = getPaymentDeadline(rentalData.payment_method);
+  // 1. Kunci produk, lalu cek ketersediaan dengan data terbaru.
+  //    Kalau dua orang memesan tanggal yang sama bersamaan, yang kedua menunggu
+  //    sampai yang pertama commit, lalu melihat pesanannya dan ditolak.
+  const stokSewa = await lockProductForRental(tx, product.product_id);
+  await assertRentalAvailable(tx, {
+    productId: product.product_id,
+    stokSewa,
+    start,
+    end,
+  });
 
-  const result = await prisma.$transaction(async (tx) => {
-    // 1. Kunci produk, lalu cek ketersediaan dengan data terbaru.
-    //    Kalau dua orang memesan tanggal yang sama bersamaan, yang kedua menunggu
-    //    sampai yang pertama commit, lalu melihat pesanannya dan ditolak.
-    const stokSewa = await lockProductForRental(tx, rentalData.product_id);
-    await assertRentalAvailable(tx, {
-      productId: rentalData.product_id,
-      stokSewa,
-      start: startDate,
-      end: endDate,
-    });
-
-    // 2. Create rental transaction
-    const rental = await tx.rentalTransaction.create({
-      data: {
-        product_id: rentalData.product_id,
-        user_id: userId,
-        tanggal_mulai: startDate,
-        tanggal_selesai: endDate,
-        total_harga: totalHarga,
-        deposit_amount: rentalData.deposit_amount || totalHarga * 0.3,
-        payment_method: rentalData.payment_method || null,
-        payment_deadline: paymentDeadline,
-        status: "pending",
-        deposit_status: "pending",
-      },
-      include: {
-        user: {
-          select: {
-            user_id: true,
-            name: true,
-            fullname: true,
-            email: true,
-          },
+  // 2. Create rental transaction
+  const rental = await tx.rentalTransaction.create({
+    data: {
+      product_id: product.product_id,
+      user_id: userId,
+      tanggal_mulai: start,
+      tanggal_selesai: end,
+      total_harga: totalHarga,
+      deposit_amount: params.depositAmount || totalHarga * 0.3,
+      payment_method: params.paymentMethod || null,
+      payment_deadline: paymentDeadline,
+      status: "pending",
+      deposit_status: "pending",
+    },
+    include: {
+      user: {
+        select: {
+          user_id: true,
+          name: true,
+          fullname: true,
+          email: true,
         },
-        product: {
-          include: {
-            owner: {
-              select: {
-                user_id: true,
-                name: true,
-                fullname: true,
-                email: true,
-              },
+      },
+      product: {
+        include: {
+          owner: {
+            select: {
+              user_id: true,
+              name: true,
+              fullname: true,
+              email: true,
             },
           },
         },
       },
-    });
-
-    // 3. Ingatkan penyewa untuk membayar sebelum tenggat
-    if (paymentDeadline) {
-      await createNotification(
-        {
-          user_id: userId,
-          product_id: rental.product_id,
-          type: "payment_deadline",
-          transaction_type: "sewa",
-          deadline: paymentDeadline,
-          amount: rentalAmountDue(rental),
-          rental_transaction_id: rental.rental_transaction_id,
-        },
-        tx,
-      );
-    }
-
-    return rental;
+    },
   });
 
-  // Dijadwalkan setelah transaksi database ter-commit
+  // 3. Ingatkan penyewa untuk membayar sebelum tenggat
+  if (paymentDeadline) {
+    await createNotification(
+      {
+        user_id: userId,
+        product_id: rental.product_id,
+        type: "payment_deadline",
+        transaction_type: "sewa",
+        deadline: paymentDeadline,
+        amount: rentalAmountDue(rental),
+        rental_transaction_id: rental.rental_transaction_id,
+      },
+      tx,
+    );
+  }
+
+  return rental;
+};
+
+// Dijadwalkan setelah transaksi database ter-commit
+export const afterRentalCreated = async (rental: {
+  rental_transaction_id: string;
+  payment_deadline: Date | null;
+  tanggal_selesai: Date;
+}) => {
   await schedulePaymentExpiry(
     "rental",
-    result.rental_transaction_id,
-    paymentDeadline,
+    rental.rental_transaction_id,
+    rental.payment_deadline,
   );
   await scheduleRentalReminder(
-    result.rental_transaction_id,
-    result.tanggal_selesai,
+    rental.rental_transaction_id,
+    rental.tanggal_selesai,
   );
+};
+
+// Create new rental transaction
+export const createRental = async (
+  rentalData: CreateRentalInput,
+  userId: string,
+) => {
+  // Validate product exists and has rental stock
+  const product = await prisma.product.findUnique({
+    where: { product_id: rentalData.product_id },
+  });
+
+  if (!product) {
+    throw new NotFoundError("Product not found");
+  }
+
+  assertRentable(product, userId);
+
+  const result = await prisma.$transaction((tx) =>
+    insertRental(tx, {
+      product,
+      userId,
+      start: new Date(rentalData.tanggal_mulai),
+      end: new Date(rentalData.tanggal_selesai),
+      paymentMethod: rentalData.payment_method,
+      depositAmount: rentalData.deposit_amount,
+    }),
+  );
+
+  await afterRentalCreated(result);
   await invalidateProductCache(); // jadwal sewa di detail produk bertambah
 
   return result;
@@ -699,6 +736,13 @@ export const updateRentalStatus = async (
     throw new NotFoundError("Rental transaction not found");
   }
 
+  if (status === "confirmed" && rental.payment_deadline && !rental.paid_at) {
+    throw new BadRequestError("Payment must be confirmed before accepting this rental");
+  }
+  if (status === "completed" && !rental.paid_at) {
+    throw new BadRequestError("Payment must be confirmed before completing this rental");
+  }
+
   if (status === "cancelled") {
     await cancelRentalTransaction(id, rental.deposit_status);
   } else {
@@ -764,6 +808,10 @@ export const updateRentalFulfillmentStatus = async (
     throw new BadRequestError(
       "Rental must be confirmed before updating fulfillment status",
     );
+  }
+
+  if (rental.payment_deadline && !rental.paid_at) {
+    throw new BadRequestError("Payment must be confirmed before handing over the item");
   }
 
   return prisma.$transaction(async (tx) => {
@@ -873,9 +921,29 @@ export const updateDepositStatus = async (
     throw new NotFoundError("Rental transaction not found");
   }
 
-  const updatedRental = await prisma.rentalTransaction.update({
+  await prisma.$transaction(async (tx) => {
+    const { count } = await tx.rentalTransaction.updateMany({
+      where: { rental_transaction_id: id, deposit_status: { not: depositStatus } },
+      data: { deposit_status: depositStatus },
+    });
+
+    if (count > 0 && depositStatus === "refunded") {
+      await createNotification(
+        {
+          user_id: rental.user_id,
+          product_id: rental.product_id,
+          type: "deposit_refunded",
+          transaction_type: "sewa",
+          amount: rental.deposit_amount,
+          rental_transaction_id: id,
+        },
+        tx,
+      );
+    }
+  });
+
+  return prisma.rentalTransaction.findUniqueOrThrow({
     where: { rental_transaction_id: id },
-    data: { deposit_status: depositStatus },
     include: {
       user: {
         select: {
@@ -899,6 +967,4 @@ export const updateDepositStatus = async (
       },
     },
   });
-
-  return updatedRental;
 };

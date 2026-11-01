@@ -8,8 +8,10 @@ import {
 import {
   BadRequestError,
   NotFoundError,
+  TooManyRequestsError,
   UnauthorizedError,
 } from "../errors/AppError.js";
+import { createOtp, verifyOtp } from "./otp.service.js";
 import type { RegisterInput } from "../models/auth.model.js";
 
 // User-related database operations
@@ -105,6 +107,34 @@ export const loginUser = async (email: string, password: string) => {
   // Return user without password and token for safety
   const { password: _, ...userWithoutPassword } = user;
   return { user: userWithoutPassword, token };
+};
+
+export const requestPasswordReset = async (email: string) => {
+  const user = await findUserByEmail(email);
+  if (!user || !user.is_verified) return;
+
+  try {
+    await createOtp(email, "reset");
+  } catch (error) {
+    if (error instanceof TooManyRequestsError) return;
+    throw error;
+  }
+};
+
+export const resetPassword = async (email: string, otp: string, newPassword: string) => {
+  const isValid = await verifyOtp(email, otp, "reset");
+  const user = isValid ? await findUserByEmail(email) : null;
+  if (!user) {
+    throw new BadRequestError("Invalid or expired code");
+  }
+
+  const salt = await bcrypt.genSalt(10);
+  await prisma.user.update({
+    where: { user_id: user.user_id },
+    data: { password: await bcrypt.hash(newPassword, salt) },
+  });
+
+  await revokeAllUserTokens(user.user_id);
 };
 
 // Logout dari perangkat ini: token yang sedang dipakai dicabut

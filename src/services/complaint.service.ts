@@ -3,6 +3,7 @@ import prisma from "../config/prisma.js";
 import { getPagination } from "../utils/pagination.js";
 import { BadRequestError, ForbiddenError, NotFoundError } from "../errors/AppError.js";
 import { assertAccess, canManageProduct } from "../utils/access.js";
+import { createNotification } from "./notification.service.js";
 import type {
   CreateComplaintInput,
   UpdateComplaintStatusInput,
@@ -32,6 +33,7 @@ const complaintInclude = {
           user_id: true,
           name: true,
           fullname: true,
+          store: { select: { nama_toko: true } },
         },
       },
     },
@@ -121,15 +123,32 @@ export const createComplaint = async (
     throw new BadRequestError("An open complaint already exists for this transaction");
   }
 
-  return prisma.complaint.create({
-    data: {
-      ...transactionWhere,
-      user_id: userId,
-      product_id: transaction.product_id,
-      issue: data.issue,
-      description: data.description || null,
-    },
-    include: complaintInclude,
+  return prisma.$transaction(async (tx) => {
+    const complaint = await tx.complaint.create({
+      data: {
+        ...transactionWhere,
+        user_id: userId,
+        product_id: transaction.product_id,
+        issue: data.issue,
+        description: data.description || null,
+      },
+      include: complaintInclude,
+    });
+
+    // Notifikasi si penjual
+    await createNotification(
+      {
+        user_id: complaint.product.owner.user_id,
+        product_id: complaint.product_id,
+        type: "complaint_received",
+        transaction_type: data.rental_transaction_id ? "sewa" : "beli",
+        note: complaint.issue.slice(0, 200),
+        ...transactionWhere,
+      },
+      tx
+    );
+
+    return complaint;
   });
 };
 

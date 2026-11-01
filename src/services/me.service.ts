@@ -1,3 +1,4 @@
+import prisma from "../config/prisma.js";
 import { getUserNotifications } from "./notification.service.js";
 import { getUserConversations } from "./chat.service.js";
 import { getUserComplaints } from "./complaint.service.js";
@@ -9,8 +10,25 @@ import { getMyStore } from "./store.service.js";
 // Jumlah item yang ditampilkan di dropdown navbar
 const NAVBAR_LIMIT = 10;
 
-// Satu bagian gagal tidak menggagalkan seluruh ringkasan: bagian itu bernilai null
-// dan frontend tetap memakai data sebelumnya.
+const countActiveOrders = async (userId: string) => {
+  const [rentals, sales] = await Promise.all([
+    prisma.rentalTransaction.count({
+      where: {
+        user_id: userId,
+        OR: [
+          { status: { in: ["pending", "confirmed"] } },
+          { status: "completed", deposit_status: "paid" },
+        ],
+      },
+    }),
+    prisma.saleTransaction.count({
+      where: { user_id: userId, status: { in: ["pending", "confirmed"] } },
+    }),
+  ]);
+  return { rentals, sales, total: rentals + sales };
+};
+
+
 const loadSection = async <T>(name: string, load: () => Promise<T>) => {
   try {
     return await load();
@@ -20,8 +38,7 @@ const loadSection = async <T>(name: string, load: () => Promise<T>) => {
   }
 };
 
-// Semua data navbar dalam satu request (menggantikan 6 request terpisah).
-// Isi tiap bagian sama dengan respons endpoint aslinya.
+
 export const getMySummary = async (userId: string) => {
   const [
     notifications,
@@ -32,6 +49,7 @@ export const getMySummary = async (userId: string) => {
     wishlist,
     wishlist_ids,
     store,
+    active_orders,
   ] = await Promise.all([
       loadSection("notifications", () =>
         getUserNotifications(userId, { limit: NAVBAR_LIMIT })
@@ -44,8 +62,8 @@ export const getMySummary = async (userId: string) => {
       loadSection("cart", () => getCart(userId)),
       loadSection("wishlist", () => getWishlist(userId, { limit: NAVBAR_LIMIT })),
       loadSection("wishlist_ids", () => getWishlistProductIds(userId)),
-      // Menentukan menu "Buka Toko" / "Toko Saya" di navbar
       loadSection("store", () => getMyStore(userId)),
+      loadSection("active_orders", () => countActiveOrders(userId)),
     ]);
 
   return {
@@ -57,5 +75,6 @@ export const getMySummary = async (userId: string) => {
     wishlist,
     wishlist_ids,
     store,
+    active_orders,
   };
 };

@@ -258,6 +258,39 @@ export const sendOTPEmail = async (
   }
 };
 
+// Kode reset password (lupa password)
+export const sendPasswordResetEmail = async (userEmail: string, otp: string) => {
+  const info = await deliver({
+    from: sender(),
+    to: userEmail,
+    subject: "Kode Reset Password - SobatKamera",
+    html: `
+      <div style="font-family:Arial,sans-serif;line-height:1.6;color:#333;max-width:600px;margin:0 auto;padding:20px">
+        <div style="background:#111;color:#fff;padding:20px 30px;border-radius:10px 10px 0 0">
+          <strong>📸 SobatKamera</strong>
+        </div>
+        <div style="background:#f9f9f9;padding:30px;border-radius:0 0 10px 10px">
+          <h2 style="margin-top:0">Reset password</h2>
+          <p>Kami menerima permintaan untuk mengganti password akun SobatKamera kamu. Masukkan kode berikut di halaman reset password:</p>
+          <p style="background:#fff;border:2px dashed #111;border-radius:8px;padding:16px;text-align:center;font-size:32px;font-weight:bold;letter-spacing:8px">${otp}</p>
+          <p>Kode berlaku selama 10 menit. Jangan bagikan kode ini kepada siapa pun.</p>
+          <p>Kalau kamu tidak meminta reset password, abaikan email ini. Password kamu tidak akan berubah.</p>
+          <p style="color:#6c757d;font-size:13px">Email ini dikirim otomatis, mohon tidak membalas.</p>
+        </div>
+      </div>
+    `,
+    text: [
+      "Reset password SobatKamera",
+      "",
+      `Kode reset password kamu: ${otp}`,
+      "Kode berlaku selama 10 menit. Jangan bagikan kode ini kepada siapa pun.",
+      "",
+      "Kalau kamu tidak meminta reset password, abaikan email ini.",
+    ].join("\n"),
+  });
+  return { success: true, messageId: info.messageId };
+};
+
 // Function to verify transporter configuration
 export const verifyEmailConfig = async () => {
   try {

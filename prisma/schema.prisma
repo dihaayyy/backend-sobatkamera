@@ -140,6 +140,8 @@ model Notification {
   order_status          FulfillmentStatus?  // untuk type "order"
   deadline              DateTime?           // untuk type tenggat
   amount                Decimal?            // untuk tenggat pembayaran
+  rating                Int?                // untuk type "review_received"
+  note                  String?             // ringkasan, mis. masalah pada "complaint_received"
   is_read               Boolean             @default(false)
   created_at            DateTime            @default(now())
 
@@ -312,6 +314,9 @@ enum NotificationType {
   rental_deadline
   payment_deadline
   payment_expired   // pesanan dibatalkan otomatis karena lewat tenggat pembayaran
+  deposit_refunded  // toko sudah mengembalikan deposit sewa
+  review_received   // untuk penjual: produknya diulas
+  complaint_received // untuk penjual: ada komplain atas pesanan produknya
 }
 
 enum ComplaintStatus {

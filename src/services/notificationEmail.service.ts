@@ -90,6 +90,43 @@ export const buildNotificationEmail = async (notificationId: string) => {
         ],
       };
       break;
+    case "deposit_refunded":
+      content = {
+        subject: `Deposit sewa ${product} sudah dikembalikan`,
+        heading: "Deposit sudah dikembalikan",
+        paragraphs: [
+          greeting,
+          `Toko sudah mengembalikan deposit${
+            notification.amount ? ` sebesar ${formatRupiah(notification.amount)}` : ""
+          } untuk sewa ${product}.`,
+          "Terima kasih sudah mengembalikan barang dengan baik. Belum menerima dananya? Hubungi toko.",
+        ],
+      };
+      break;
+    case "review_received":
+      content = {
+        subject: `Ulasan baru untuk ${product}`,
+        heading: "Produkmu mendapat ulasan baru",
+        paragraphs: [
+          greeting,
+          `Pelanggan memberi ${notification.rating ?? "-"} dari 5 bintang untuk ${product}.`,
+          ...(notification.note ? [`"${notification.note}"`] : []),
+        ],
+      };
+      break;
+    case "complaint_received":
+      content = {
+        subject: `Komplain baru untuk ${product}`,
+        heading: "Ada komplain atas pesanan di tokomu",
+        paragraphs: [
+          greeting,
+          `Pelanggan mengajukan komplain untuk ${kind} ${product}${
+            notification.note ? `: "${notification.note}"` : "."
+          }`,
+          "Tanggapi segera dari dashboard toko supaya masalahnya cepat selesai.",
+        ],
+      };
+      break;
     case "rental_deadline":
       content = {
         subject: `Pengingat: kembalikan ${product}`,

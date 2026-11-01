@@ -1,5 +1,9 @@
 import type { Job } from "bullmq";
-import { sendNotificationEmail, sendOTPEmail } from "../config/mailer.js";
+import {
+  sendNotificationEmail,
+  sendOTPEmail,
+  sendPasswordResetEmail,
+} from "../config/mailer.js";
 import type {
   EmailJob,
   PaymentExpiryJob,
@@ -18,7 +22,11 @@ export const processEmail = async (job: Job) => {
   const { name, data } = job as unknown as EmailJob;
 
   if (name === "otp") {
-    await sendOTPEmail(data.email, "", data.otp);
+    if (data.purpose === "reset") {
+      await sendPasswordResetEmail(data.email, data.otp);
+    } else {
+      await sendOTPEmail(data.email, "", data.otp);
+    }
     return { sent: true };
   }
 

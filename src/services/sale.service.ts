@@ -1,6 +1,7 @@
 import type {
   FulfillmentStatus,
   Prisma,
+  Product,
   TransactionStatus,
 } from "@prisma/client";
 import prisma from "../config/prisma.js";
@@ -166,18 +167,12 @@ export const getSaleById = async (id: string) => {
   return sale;
 };
 
-// Create new sale transaction
-export const createSale = async (saleData: CreateSaleInput, userId: string) => {
-  // Validate product exists and has sale stock
-  const product = await prisma.product.findUnique({
-    where: { product_id: saleData.product_id },
-    include: { owner: true },
-  });
+type PurchasableProduct = Pick<
+  Product,
+  "product_id" | "owner_id" | "status" | "stok_jual" | "harga_jual"
+>;
 
-  if (!product) {
-    throw new NotFoundError("Product not found");
-  }
-
+export const assertPurchasable = (product: PurchasableProduct, userId: string) => {
   if (product.status !== "published") {
     throw new BadRequestError("Product is not available for sale");
   }
@@ -194,75 +189,112 @@ export const createSale = async (saleData: CreateSaleInput, userId: string) => {
   if (product.owner_id === userId) {
     throw new BadRequestError("You cannot buy your own product");
   }
+};
 
-  const paymentDeadline = getPaymentDeadline(saleData.payment_method);
+export const insertSale = async (
+  tx: Prisma.TransactionClient,
+  params: {
+    product: PurchasableProduct;
+    userId: string;
+    paymentMethod?: string | null;
+    shippingAddress?: string | null;
+  }
+) => {
+  const { product, userId } = params;
+  const paymentDeadline = getPaymentDeadline(params.paymentMethod);
 
-  // Start transaction to create sale and update stock
-  const result = await prisma.$transaction(async (tx) => {
-    const { count } = await tx.product.updateMany({
-      where: { product_id: saleData.product_id, stok_jual: { gt: 0 } },
-      data: { stok_jual: { decrement: 1 } },
-    });
-    if (count === 0) {
-      throw new ConflictError("Product is out of stock for sale");
-    }
+  const { count } = await tx.product.updateMany({
+    where: { product_id: product.product_id, stok_jual: { gt: 0 } },
+    data: { stok_jual: { decrement: 1 } },
+  });
+  if (count === 0) {
+    throw new ConflictError("Product is out of stock for sale");
+  }
 
-    // Create sale transaction
-    const sale = await tx.saleTransaction.create({
-      data: {
-        product_id: saleData.product_id,
-        user_id: userId,
-        total_harga: product.harga_jual!, // sudah dicek tidak null di atas
-        payment_method: saleData.payment_method || null,
-        shipping_address: saleData.shipping_address || null,
-        payment_deadline: paymentDeadline,
-        status: "pending",
-      },
-      include: {
-        user: {
-          select: {
-            user_id: true,
-            name: true,
-            fullname: true,
-            email: true,
-          },
+  // Create sale transaction
+  const sale = await tx.saleTransaction.create({
+    data: {
+      product_id: product.product_id,
+      user_id: userId,
+      total_harga: product.harga_jual!, // sudah dicek tidak null di assertPurchasable
+      payment_method: params.paymentMethod || null,
+      shipping_address: params.shippingAddress || null,
+      payment_deadline: paymentDeadline,
+      status: "pending",
+    },
+    include: {
+      user: {
+        select: {
+          user_id: true,
+          name: true,
+          fullname: true,
+          email: true,
         },
-        product: {
-          include: {
-            owner: {
-              select: {
-                user_id: true,
-                name: true,
-                fullname: true,
-                email: true,
-              },
+      },
+      product: {
+        include: {
+          owner: {
+            select: {
+              user_id: true,
+              name: true,
+              fullname: true,
+              email: true,
             },
           },
         },
       },
-    });
-
-    // Ingatkan pembeli untuk membayar sebelum tenggat
-    if (paymentDeadline) {
-      await createNotification(
-        {
-          user_id: userId,
-          product_id: sale.product_id,
-          type: "payment_deadline",
-          transaction_type: "beli",
-          deadline: paymentDeadline,
-          amount: sale.total_harga,
-          sale_transaction_id: sale.sale_transaction_id,
-        },
-        tx
-      );
-    }
-
-    return sale;
+    },
   });
 
-  // Dijadwalkan setelah transaksi database ter-commit
-  await schedulePaymentExpiry("sale", result.sale_transaction_id, paymentDeadline);
+  // Ingatkan pembeli untuk membayar sebelum tenggat
+  if (paymentDeadline) {
+    await createNotification(
+      {
+        user_id: userId,
+        product_id: sale.product_id,
+        type: "payment_deadline",
+        transaction_type: "beli",
+        deadline: paymentDeadline,
+        amount: sale.total_harga,
+        sale_transaction_id: sale.sale_transaction_id,
+      },
+      tx
+    );
+  }
+
+  return sale;
+};
+
+// Dijadwalkan setelah transaksi database ter-commit
+export const afterSaleCreated = (sale: {
+  sale_transaction_id: string;
+  payment_deadline: Date | null;
+}) => schedulePaymentExpiry("sale", sale.sale_transaction_id, sale.payment_deadline);
+
+// Create new sale transaction
+export const createSale = async (saleData: CreateSaleInput, userId: string) => {
+  // Validate product exists and has sale stock
+  const product = await prisma.product.findUnique({
+    where: { product_id: saleData.product_id },
+  });
+
+  if (!product) {
+    throw new NotFoundError("Product not found");
+  }
+
+  assertPurchasable(product, userId);
+
+  // Start transaction to create sale and update stock
+  const result = await prisma.$transaction((tx) =>
+    insertSale(tx, {
+      product,
+      userId,
+      paymentMethod: saleData.payment_method,
+      shippingAddress: saleData.shipping_address,
+    })
+  );
+
+  await afterSaleCreated(result);
   await invalidateProductCache(); // stok jual berkurang
 
   return result;
@@ -515,6 +547,10 @@ export const updateSaleFulfillmentStatus = async (
     throw new BadRequestError("Sale must be confirmed before updating fulfillment status");
   }
 
+  if (sale.payment_deadline && !sale.paid_at) {
+    throw new BadRequestError("Payment must be confirmed before handing over the item");
+  }
+
   return prisma.$transaction(async (tx) => {
     const updatedSale = await tx.saleTransaction.update({
       where: { sale_transaction_id: id },
@@ -604,6 +640,13 @@ export const updateSaleStatus = async (
 
   if (!sale) {
     throw new NotFoundError("Sale transaction not found");
+  }
+
+  if (status === "confirmed" && sale.payment_deadline && !sale.paid_at) {
+    throw new BadRequestError("Payment must be confirmed before accepting this sale");
+  }
+  if (status === "completed" && !sale.paid_at) {
+    throw new BadRequestError("Payment must be confirmed before completing this sale");
   }
 
   if (status === "cancelled") {

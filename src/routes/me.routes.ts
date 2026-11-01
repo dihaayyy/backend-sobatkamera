@@ -1,5 +1,13 @@
 import { Router } from "express";
-import { getMyOrderController, getMySummaryController } from "../controllers/me.controller.js";
+import {
+  changeMyPasswordController,
+  getMyOrderController,
+  getMyProfileController,
+  getMySummaryController,
+  updateMyProfileController,
+} from "../controllers/me.controller.js";
+import { changePasswordSchema, updateProfileSchema } from "../models/user.model.js";
+import { changePasswordLimiter } from "../middlewares/rateLimit.js";
 import {
   activateStoreController,
   getMyStoreController,
@@ -20,6 +28,11 @@ const router = Router();
 router.use(authenticateToken);
 
 router.get("/summary", getMySummaryController);
+
+// Akun
+router.get("/profile", getMyProfileController);
+router.put("/profile", validate(updateProfileSchema), updateMyProfileController);
+router.put("/password", changePasswordLimiter, validate(changePasswordSchema), changeMyPasswordController);
 
 router.get("/orders/:type/:id", validate(myOrderParamsSchema, "params"), getMyOrderController);
 

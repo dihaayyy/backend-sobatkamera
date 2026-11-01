@@ -11,6 +11,7 @@ import { closeQueues } from "../src/queues/queues.js";
 import { cancelRental, createRental, updateRental } from "../src/services/rental.service.js";
 import { cancelSale, createSale } from "../src/services/sale.service.js";
 import { updateProduct } from "../src/services/product.service.js";
+import { checkoutCart } from "../src/services/cart.service.js";
 
 const TAG = `concurrency-${Date.now()}`;
 const BUYERS = 10;
@@ -263,6 +264,124 @@ describe("beli (stok counter)", () => {
       where: { product_id: product.product_id },
     });
     assert.equal(after.stok_jual, 1);
+  });
+});
+
+describe("checkout keranjang (banyak produk, satu transaksi)", () => {
+  const address = "Jl. Uji Coba No. 1, Bandung";
+
+  const fillCart = async (buyerId: string, productIds: string[]) => {
+    const items = [];
+    for (const productId of productIds) {
+      items.push(
+        await prisma.cartItem.create({
+          data: { user_id: buyerId, product_id: productId, mode: "beli" },
+        })
+      );
+    }
+    return items.map((item) => ({ cart_item_id: item.cart_item_id }));
+  };
+
+  test("satu item gagal -> tidak ada pesanan dibuat, stok & keranjang utuh", async () => {
+    const scarce = await createProduct({ stok_jual: 1 });
+    const plenty = await createProduct({ stok_jual: 5 });
+    const items = await fillCart(buyerIds[0], [plenty.product_id, scarce.product_id]);
+
+    // Pembeli lain lebih dulu membeli unit terakhir
+    await createSale(
+      { product_id: scarce.product_id, shipping_address: address, payment_method: PAY_ON_DELIVERY },
+      buyerIds[1]
+    );
+
+    await assert.rejects(
+      checkoutCart(
+        { items, shipping_address: address, payment_method: PAY_ON_DELIVERY },
+        buyerIds[0]
+      ),
+      /out of stock/
+    );
+
+    const plentyAfter = await prisma.product.findUniqueOrThrow({
+      where: { product_id: plenty.product_id },
+    });
+    assert.equal(plentyAfter.stok_jual, 5, "stok produk lain tidak ikut berkurang");
+    assert.equal(
+      await prisma.saleTransaction.count({
+        where: { user_id: buyerIds[0], product_id: { in: [plenty.product_id, scarce.product_id] } },
+      }),
+      0
+    );
+    assert.equal(await prisma.cartItem.count({ where: { user_id: buyerIds[0] } }), 2);
+    await prisma.cartItem.deleteMany({ where: { user_id: buyerIds[0] } });
+  });
+
+  test(`${BUYERS} checkout bersamaan, urutan keranjang berbeda -> tepat 1 berhasil, tanpa deadlock`, async () => {
+    const first = await createProduct({ stok_jual: 1 });
+    const second = await createProduct({ stok_jual: 1 });
+
+    // Separuh pembeli memasukkan produk dengan urutan terbalik
+    const carts = await Promise.all(
+      buyerIds.map((buyerId, i) =>
+        fillCart(
+          buyerId,
+          i % 2 === 0
+            ? [first.product_id, second.product_id]
+            : [second.product_id, first.product_id]
+        )
+      )
+    );
+
+    const { fulfilled, rejected } = await race(
+      buyerIds.map((buyerId, i) => () =>
+        checkoutCart(
+          { items: carts[i], shipping_address: address, payment_method: PAY_ON_DELIVERY },
+          buyerId
+        )
+      )
+    );
+
+    assert.equal(fulfilled, 1);
+    for (const { reason } of rejected) {
+      assert.match(reason.message, /out of stock/, "gagal karena stok, bukan deadlock");
+    }
+    const products = await prisma.product.findMany({
+      where: { product_id: { in: [first.product_id, second.product_id] } },
+    });
+    assert.deepEqual(products.map((p) => p.stok_jual), [0, 0]);
+    await prisma.cartItem.deleteMany({ where: { user_id: { in: buyerIds } } });
+  });
+
+  test("sewa dari keranjang memakai kunci yang sama dengan pesan langsung", async () => {
+    const product = await createProduct({ stok_sewa: 1 });
+    const cartItem = await prisma.cartItem.create({
+      data: { user_id: buyerIds[0], product_id: product.product_id, mode: "sewa", rental_days: 2 },
+    });
+    const start = day(50).slice(0, 10);
+
+    const { fulfilled, rejected } = await race<unknown>([
+      () =>
+        checkoutCart(
+          {
+            items: [{ cart_item_id: cartItem.cart_item_id, tanggal_mulai: start }],
+            payment_method: PAY_ON_DELIVERY,
+          },
+          buyerIds[0]
+        ),
+      () =>
+        createRental(
+          {
+            product_id: product.product_id,
+            tanggal_mulai: day(51),
+            tanggal_selesai: day(53),
+            payment_method: PAY_ON_DELIVERY,
+          },
+          buyerIds[1]
+        ),
+    ]);
+
+    assert.equal(fulfilled, 1);
+    assert.match(rejected[0].reason.message, /already booked/);
+    await prisma.cartItem.deleteMany({ where: { user_id: buyerIds[0] } });
   });
 });
 

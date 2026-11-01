@@ -4,6 +4,7 @@ import { getPagination } from "../utils/pagination.js";
 import { BadRequestError, NotFoundError } from "../errors/AppError.js";
 import { assertAccess, isSelfOrAdmin } from "../utils/access.js";
 import { invalidateProductCache } from "./productCache.service.js";
+import { createNotification } from "./notification.service.js";
 import type {
   CreateReviewInput,
   UpdateReviewInput,
@@ -261,51 +262,64 @@ export const createReview = async (
     throw new BadRequestError("You have already reviewed this product");
   }
 
-  // Check if user has purchased or rented this product (optional business rule)
-  const hasTransaction = await prisma.$queryRaw<unknown[]>`
-    SELECT 1 FROM "RentalTransaction" 
-    WHERE "user_id" = ${userId} AND "product_id" = ${reviewData.product_id} AND "status" = 'completed'
-    UNION
-    SELECT 1 FROM "SaleTransaction" 
-    WHERE "user_id" = ${userId} AND "product_id" = ${reviewData.product_id} AND "status" = 'completed'
-    LIMIT 1
-  `;
+  const completed = { user_id: userId, product_id: reviewData.product_id, status: "completed" as const };
+  const [rental, sale] = await Promise.all([
+    prisma.rentalTransaction.findFirst({ where: completed, select: { rental_transaction_id: true } }),
+    prisma.saleTransaction.findFirst({ where: completed, select: { sale_transaction_id: true } }),
+  ]);
 
-  if (!hasTransaction || hasTransaction.length === 0) {
+  if (!rental && !sale) {
     throw new BadRequestError(
       "You can only review products you have purchased or rented"
     );
   }
 
-  const review = await prisma.review.create({
-    data: {
-      product_id: reviewData.product_id,
-      user_id: userId,
-      rating: reviewData.rating,
-      comment: reviewData.comment || null,
-    },
-    include: {
-      user: {
-        select: {
-          user_id: true,
-          name: true,
-          fullname: true,
-        },
+  const review = await prisma.$transaction(async (tx) => {
+    const created = await tx.review.create({
+      data: {
+        product_id: reviewData.product_id,
+        user_id: userId,
+        rating: reviewData.rating,
+        comment: reviewData.comment || null,
       },
-      product: {
-        select: {
-          product_id: true,
-          nama_kamera: true,
-          owner: {
-            select: {
-              user_id: true,
-              name: true,
-              fullname: true,
+      include: {
+        user: {
+          select: {
+            user_id: true,
+            name: true,
+            fullname: true,
+          },
+        },
+        product: {
+          select: {
+            product_id: true,
+            nama_kamera: true,
+            owner: {
+              select: {
+                user_id: true,
+                name: true,
+                fullname: true,
+              },
             },
           },
         },
       },
-    },
+    });
+
+    // Notifikasi untuk penjual
+    await createNotification(
+      {
+        user_id: product.owner_id,
+        product_id: product.product_id,
+        type: "review_received",
+        transaction_type: rental ? "sewa" : "beli",
+        rating: created.rating,
+        ...(created.comment && { note: created.comment.slice(0, 200) }),
+      },
+      tx
+    );
+
+    return created;
   });
 
   await invalidateProductCache(); // ulasan tampil di daftar & detail produk
@@ -432,11 +446,13 @@ export const getUserReviews = async (
           select: {
             product_id: true,
             nama_kamera: true,
+            gambar: true,
             owner: {
               select: {
                 user_id: true,
                 name: true,
                 fullname: true,
+                store: { select: { nama_toko: true } },
               },
             },
           },
@@ -479,6 +495,7 @@ export const getPendingReviews = async (userId: string) => {
         user_id: true,
         name: true,
         fullname: true,
+        store: { select: { nama_toko: true } },
       },
     },
   };

@@ -156,6 +156,14 @@ export const verifyOtpLimiter = rateLimit({
   message: "Too many verification attempts, please try again later",
 });
 
+export const changePasswordLimiter = rateLimit({
+  name: "change-password",
+  windowSeconds: 15 * 60,
+  max: 10,
+  key: byUser,
+  message: "Too many password change attempts, please try again later",
+});
+
 export const chatMessageLimiter = rateLimit({
   name: "chat-message",
   windowSeconds: 60,

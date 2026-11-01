@@ -2,6 +2,7 @@ import type { JobsOptions } from "bullmq";
 import { isRedisReady } from "../config/redis.js";
 import { ServiceUnavailableError } from "../errors/AppError.js";
 import { getQueue, QUEUE_NAMES, type TransactionKind } from "./queues.js";
+import type { OtpPurpose } from "../services/otp.service.js";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const WEEK_SECONDS = 7 * 24 * 60 * 60;
@@ -28,9 +29,11 @@ const delayUntil = (date: Date) => Math.max(0, date.getTime() - Date.now());
 
 // ---- Email ----
 
-// OTP wajib terkirim, jadi kegagalan dilempar ke pemanggil (fail-closed).
-// Data job berisi kode asli, karena itu job langsung dihapus setelah selesai/gagal.
-export const enqueueOtpEmail = async (email: string, otp: string) => {
+export const enqueueOtpEmail = async (
+  email: string,
+  otp: string,
+  purpose: OtpPurpose = "verify"
+) => {
   const queue = getQueue(QUEUE_NAMES.email);
   if (!queue || !isRedisReady()) {
     throw new ServiceUnavailableError(
@@ -39,7 +42,7 @@ export const enqueueOtpEmail = async (email: string, otp: string) => {
   }
   await queue.add(
     "otp",
-    { email, otp },
+    { email, otp, purpose },
     {
       attempts: 3,
       backoff: { type: "exponential", delay: 5_000 },

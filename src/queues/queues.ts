@@ -1,5 +1,6 @@
 import { Queue } from "bullmq";
 import { isQueueEnabled, producerConnection } from "./connection.js";
+import type { OtpPurpose } from "../services/otp.service.js";
 
 export const QUEUE_NAMES = {
   email: "email",
@@ -10,7 +11,7 @@ export const QUEUE_NAMES = {
 // ---- Bentuk data setiap job ----
 
 export type EmailJob =
-  | { name: "otp"; data: { email: string; otp: string } }
+  | { name: "otp"; data: { email: string; otp: string; purpose?: OtpPurpose } }
   | { name: "notification"; data: { notificationId: string } };
 
 export type TransactionKind = "rental" | "sale";

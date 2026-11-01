@@ -19,14 +19,55 @@ export const addToCartSchema = z
     path: ["rental_days"],
   });
 
-// Schema for updating a cart item
-export const updateCartItemSchema = z.object({
-  rental_days: z
-    .number()
-    .int()
-    .min(1, "Rental days must be at least 1")
-    .max(90, "Rental days must be at most 90"),
-});
+export const updateCartItemSchema = z
+  .object({
+    mode: z
+      .enum(["sewa", "beli"], {
+        error: () => "Mode must be 'sewa' or 'beli'",
+      })
+      .optional(),
+    rental_days: z
+      .number()
+      .int()
+      .min(1, "Rental days must be at least 1")
+      .max(90, "Rental days must be at most 90")
+      .optional(),
+  })
+  .refine((data) => data.mode !== undefined || data.rental_days !== undefined, {
+    message: "Mode or rental days is required",
+  });
+
+export const MAX_CHECKOUT_ITEMS = 20;
+
+export const checkoutCartSchema = z
+  .object({
+    items: z
+      .array(
+        z.object({
+          cart_item_id: z.string().min(1, "Cart item ID is required"),
+          tanggal_mulai: z
+            .string()
+            .regex(/^\d{4}-\d{2}-\d{2}$/, "Start date must be in YYYY-MM-DD format")
+            .refine((date) => {
+              const today = new Date();
+              today.setHours(0, 0, 0, 0);
+              return new Date(date) >= today;
+            }, "Start date must be today or in the future")
+            .optional(),
+        })
+      )
+      .min(1, "Select at least one item to checkout")
+      .max(MAX_CHECKOUT_ITEMS, `At most ${MAX_CHECKOUT_ITEMS} items per checkout`),
+    payment_method: z.string().min(1, "Payment method is required").optional(),
+    shipping_address: z
+      .string()
+      .min(10, "Shipping address must be at least 10 characters")
+      .optional(),
+  })
+  .refine(
+    (data) => new Set(data.items.map((item) => item.cart_item_id)).size === data.items.length,
+    { message: "Each cart item can only be checked out once", path: ["items"] }
+  );
 
 // Schema for adding a product to the wishlist
 export const addToWishlistSchema = z.object({
@@ -40,3 +81,5 @@ export const wishlistQuerySchema = z.object({
 });
 
 export type AddToCartInput = z.infer<typeof addToCartSchema>;
+export type UpdateCartItemInput = z.infer<typeof updateCartItemSchema>;
+export type CheckoutCartInput = z.infer<typeof checkoutCartSchema>;

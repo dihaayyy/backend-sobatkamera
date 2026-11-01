@@ -25,6 +25,8 @@ export interface CreateNotificationInput {
   order_status?: FulfillmentStatus;
   deadline?: Date | null;
   amount?: Prisma.Decimal | number | null;
+  rating?: number;
+  note?: string;
   rental_transaction_id?: string;
   sale_transaction_id?: string;
 }
@@ -68,7 +70,7 @@ export const getUserNotifications = async (
   } else if (category === "tenggat") {
     where.type = { in: DEADLINE_TYPES };
   } else if (category === "transaksi") {
-    where.type = { in: ["order", "payment_expired"] };
+    where.type = { notIn: DEADLINE_TYPES };
   }
 
   if (is_read !== undefined) {

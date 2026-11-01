@@ -6,13 +6,17 @@ import {
   validateVerifyOtp,
 } from "../middlewares/auth.js";
 import {
+  forgotPassword,
   login,
   logout,
   logoutAll,
   register,
   requestOTP,
+  resetPasswordController,
   verifyOtp,
 } from "../controllers/auth.controller.js";
+import { validate } from "../middlewares/validate.js";
+import { forgotPasswordSchema, resetPasswordSchema } from "../models/auth.model.js";
 import { authenticateToken } from "../middlewares/jwtAuth.js";
 import {
   loginEmailLimiter,
@@ -36,6 +40,19 @@ router.post(
   requestOTP
 );
 router.post("/login", loginIpLimiter, loginEmailLimiter, validateLogin, login);
+router.post(
+  "/forgot-password",
+  requestOtpIpLimiter,
+  requestOtpEmailLimiter,
+  validate(forgotPasswordSchema),
+  forgotPassword
+);
+router.post(
+  "/reset-password",
+  verifyOtpLimiter,
+  validate(resetPasswordSchema),
+  resetPasswordController
+);
 router.post("/logout", authenticateToken, logout);
 router.post("/logout-all", authenticateToken, logoutAll);
 

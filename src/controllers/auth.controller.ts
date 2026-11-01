@@ -8,6 +8,8 @@ import {
   logoutAllDevices,
   logoutUser,
   registerUser,
+  requestPasswordReset,
+  resetPassword,
   verifyUserOtp,
 } from "../services/auth.service.js";
 import { getBearerToken } from "../middlewares/jwtAuth.js";
@@ -90,6 +92,32 @@ export const requestOTP = async (req: Request, res: Response) => {
     );
   } catch (error) {
     return sendServiceError(res, error, "Failed to send OTP");
+  }
+};
+
+// Lupa password: jawaban selalu sama, terdaftar atau tidak
+export const forgotPassword = async (req: Request, res: Response) => {
+  try {
+    await requestPasswordReset(req.body.email);
+
+    return response.success(
+      res,
+      null,
+      "If the email is registered, a reset code has been sent"
+    );
+  } catch (error) {
+    return sendServiceError(res, error, "Failed to send reset code");
+  }
+};
+
+export const resetPasswordController = async (req: Request, res: Response) => {
+  try {
+    const { email, otp, new_password } = req.body;
+    await resetPassword(email, otp, new_password);
+
+    return response.success(res, null, "Password has been reset, please log in again");
+  } catch (error) {
+    return sendServiceError(res, error, "Failed to reset password");
   }
 };
 
