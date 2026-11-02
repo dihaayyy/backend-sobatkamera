@@ -6,10 +6,9 @@ import {
   type CreateNotificationInput,
 } from "./notification.service.js";
 import { invalidateProductCache } from "./productCache.service.js";
+import { expireUnpaidPayment, refreshPaymentFromXendit } from "./payment.service.js";
 import { rentalAmountDue } from "../utils/payment.js";
 
-// Transaksi yang masih menunggu konfirmasi, belum dibayar, dan tenggatnya sudah lewat.
-// Transaksi "confirmed" tidak disentuh karena pemilik sudah menerima pesanannya.
 const overdueWhere = (now: Date) => ({
   status: "pending" as const,
   paid_at: null,
@@ -21,7 +20,11 @@ type OverdueTransaction = {
   user_id: string;
   product_id: string;
   amount: CreateNotificationInput["amount"]; // nominal yang ditagih
+  payment_id: string | null; // tagihan Xendit yang ikut dibatalkan
+  payment_deadline: Date;
 };
+
+const MAX_WAIT_FOR_XENDIT_MS = 6 * 60 * 60 * 1000;
 
 // Mengembalikan false kalau ternyata sudah dibayar/dibatalkan/belum lewat tenggat.
 const expireRental = (rental: OverdueTransaction, now: Date) =>
@@ -89,6 +92,8 @@ const rentalSelect = {
   product_id: true,
   total_harga: true,
   deposit_amount: true,
+  payment_id: true,
+  payment_deadline: true,
 } as const;
 
 const saleSelect = {
@@ -96,6 +101,8 @@ const saleSelect = {
   user_id: true,
   product_id: true,
   total_harga: true,
+  payment_id: true,
+  payment_deadline: true,
 } as const;
 
 type RentalRow = Prisma.RentalTransactionGetPayload<{ select: typeof rentalSelect }>;
@@ -107,6 +114,8 @@ const toOverdueRental = (rental: RentalRow): OverdueTransaction => ({
   user_id: rental.user_id,
   product_id: rental.product_id,
   amount: rentalAmountDue(rental),
+  payment_id: rental.payment_id,
+  payment_deadline: rental.payment_deadline!, // overdueWhere: tenggat sudah lewat, jadi tidak null
 });
 
 const toOverdueSale = (sale: SaleRow): OverdueTransaction => ({
@@ -114,7 +123,25 @@ const toOverdueSale = (sale: SaleRow): OverdueTransaction => ({
   user_id: sale.user_id,
   product_id: sale.product_id,
   amount: sale.total_harga,
+  payment_id: sale.payment_id,
+  payment_deadline: sale.payment_deadline!,
 });
+
+const withPaymentExpiry =
+  (expire: (transaction: OverdueTransaction, now: Date) => Promise<boolean>) =>
+  async (transaction: OverdueTransaction, now: Date) => {
+    if (transaction.payment_id) {
+      const checked = await refreshPaymentFromXendit(transaction.payment_id);
+      const overdueMs = now.getTime() - transaction.payment_deadline.getTime();
+      if (!checked && overdueMs < MAX_WAIT_FOR_XENDIT_MS) return false; // coba lagi di sweep berikutnya
+    }
+
+    const expired = await expire(transaction, now);
+    if (expired) await expireUnpaidPayment(transaction.payment_id);
+    return expired;
+  };
+const expireRentalAndPayment = withPaymentExpiry(expireRental);
+const expireSaleAndPayment = withPaymentExpiry(expireSale);
 
 // ---- Dipanggil job tertunda (satu transaksi, tepat saat tenggat lewat) ----
 
@@ -124,7 +151,7 @@ export const expireRentalById = async (id: string, now = new Date()) => {
     select: rentalSelect,
   });
   if (!rental) return false;
-  const expired = await expireRental(toOverdueRental(rental), now);
+  const expired = await expireRentalAndPayment(toOverdueRental(rental), now);
   if (expired) await invalidateProductCache(); // jadwal sewa di detail produk berubah
   return expired;
 };
@@ -135,7 +162,7 @@ export const expireSaleById = async (id: string, now = new Date()) => {
     select: saleSelect,
   });
   if (!sale) return false;
-  const expired = await expireSale(toOverdueSale(sale), now);
+  const expired = await expireSaleAndPayment(toOverdueSale(sale), now);
   if (expired) await invalidateProductCache(); // stok dikembalikan
   return expired;
 };
@@ -169,13 +196,13 @@ export const expireOverduePayments = async (now = new Date()) => {
   const [expiredRentals, expiredSales] = await Promise.all([
     expireAll(
       rentals.map(toOverdueRental),
-      expireRental,
+      expireRentalAndPayment,
       "rental",
       now
     ),
     expireAll(
       sales.map(toOverdueSale),
-      expireSale,
+      expireSaleAndPayment,
       "sale",
       now
     ),

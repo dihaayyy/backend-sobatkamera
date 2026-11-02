@@ -17,7 +17,18 @@ import type {
   CreateRentalInput,
   UpdateRentalInput,
 } from "../models/rental.model.js";
-import { getPaymentDeadline, rentalAmountDue } from "../utils/payment.js";
+import {
+  defaultDeposit,
+  getPaymentDeadline,
+  isOnlinePayment,
+  rentalAmountDue,
+} from "../utils/payment.js";
+import {
+  assertPaymentMethodAvailable,
+  createPaymentForOrders,
+  expireUnpaidPayment,
+  startOnlinePayment,
+} from "./payment.service.js";
 import { rentalReach, type Coordinates, type StoreLocation } from "../utils/geo.js";
 import {
   cancelPaymentExpiry,
@@ -292,7 +303,6 @@ export const insertRental = async (
     start: Date;
     end: Date;
     paymentMethod?: string | null;
-    depositAmount?: number;
   },
 ) => {
   const { product, userId, start, end } = params;
@@ -323,7 +333,7 @@ export const insertRental = async (
       tanggal_mulai: start,
       tanggal_selesai: end,
       total_harga: totalHarga,
-      deposit_amount: params.depositAmount || totalHarga * 0.3,
+      deposit_amount: defaultDeposit(totalHarga),
       payment_method: params.paymentMethod || null,
       payment_deadline: paymentDeadline,
       status: "pending",
@@ -406,22 +416,30 @@ export const createRental = async (
 
   assertRentable(product, userId);
   assertInRentalRange(product.owner.store, rentalData.buyer_location);
+  assertPaymentMethodAvailable(rentalData.payment_method);
 
-  const result = await prisma.$transaction((tx) =>
-    insertRental(tx, {
+  const { rental, paymentId } = await prisma.$transaction(async (tx) => {
+    const rental = await insertRental(tx, {
       product,
       userId,
       start: new Date(rentalData.tanggal_mulai),
       end: new Date(rentalData.tanggal_selesai),
       paymentMethod: rentalData.payment_method,
-      depositAmount: rentalData.deposit_amount,
-    }),
-  );
+    });
+    const payment = isOnlinePayment(rental.payment_method)
+      ? await createPaymentForOrders(tx, { userId, rentals: [rental], sales: [] })
+      : null;
+    return { rental, paymentId: payment?.payment_id ?? null };
+  });
 
-  await afterRentalCreated(result);
+  await afterRentalCreated(rental);
   await invalidateProductCache(); // jadwal sewa di detail produk bertambah
 
-  return result;
+  // Bayar online: frontend mengarahkan pembeli ke invoice_url (halaman bayar Xendit)
+  const payment = paymentId
+    ? { payment_id: paymentId, invoice_url: await startOnlinePayment(paymentId) }
+    : null;
+  return { ...rental, payment_id: paymentId, payment };
 };
 
 // Update rental transaction
@@ -478,6 +496,15 @@ export const updateRental = async (
         "Rental dates and payment method can only be changed while the rental is pending",
       );
     }
+  }
+
+  if (
+    isOnlinePayment(rental.payment_method) &&
+    (tanggal_mulai !== undefined || tanggal_selesai !== undefined || deposit_amount !== undefined)
+  ) {
+    throw new BadRequestError(
+      "Dates and deposit of online-paid rentals cannot be changed. Cancel and order again instead",
+    );
   }
 
   // Besar deposit ditentukan pemilik produk
@@ -594,7 +621,7 @@ export const cancelRental = async (
     "Orders can only be cancelled by the buyer before the store confirms them",
   );
 
-  await cancelRentalTransaction(id, rental.deposit_status);
+  await cancelRentalTransaction(id, rental.deposit_status, rental.payment_id);
 
   return prisma.rentalTransaction.findUniqueOrThrow({
     where: { rental_transaction_id: id },
@@ -623,7 +650,11 @@ export const cancelRental = async (
   });
 };
 
-const cancelRentalTransaction = async (id: string, depositStatus: DepositStatus) => {
+const cancelRentalTransaction = async (
+  id: string,
+  depositStatus: DepositStatus,
+  paymentId: string | null,
+) => {
   await prisma.$transaction(async (tx) => {
     const { count } = await tx.rentalTransaction.updateMany({
       where: {
@@ -643,6 +674,8 @@ const cancelRentalTransaction = async (id: string, depositStatus: DepositStatus)
   });
 
   await cancelPaymentExpiry("rental", id);
+  // Belum dibayar online: tagihan Xendit-nya dibatalkan supaya tidak bisa dibayar lagi
+  await expireUnpaidPayment(paymentId);
   await invalidateProductCache();
 };
 
@@ -775,7 +808,7 @@ export const updateRentalStatus = async (
   }
 
   if (status === "cancelled") {
-    await cancelRentalTransaction(id, rental.deposit_status);
+    await cancelRentalTransaction(id, rental.deposit_status, rental.payment_id);
   } else {
     const { count } = await prisma.rentalTransaction.updateMany({
       where: { rental_transaction_id: id, status: { in: ACTIVE_RENTAL_STATUSES } },
@@ -920,6 +953,10 @@ export const markRentalAsPaid = async (id: string) => {
 
   if (rental.paid_at) {
     throw new BadRequestError("Rental is already paid");
+  }
+
+  if (isOnlinePayment(rental.payment_method)) {
+    throw new BadRequestError("Online payments are confirmed automatically by Xendit");
   }
 
   const paidRental = await prisma.$transaction(async (tx) => {

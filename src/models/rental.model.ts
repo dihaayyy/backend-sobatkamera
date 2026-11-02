@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { buyerLocationSchema } from "./geo.model.js";
+import { lockedPaymentMethodSchema, paymentMethodSchema } from "./payment.model.js";
 
 // Schema for creating a rental transaction
 export const createRentalSchema = z
@@ -15,10 +16,9 @@ export const createRentalSchema = z
       return new Date(date) > new Date();
     }, "End date must be in the future"),
     deposit_amount: z
-      .number()
-      .positive("Deposit amount must be positive")
+      .undefined({ error: () => "Deposit is calculated by the server and cannot be set" })
       .optional(),
-    payment_method: z.string().min(1, "Payment method is required").optional(), 
+    payment_method: paymentMethodSchema,
     buyer_location: buyerLocationSchema.optional(),
   })
   .refine(
@@ -34,7 +34,6 @@ export const createRentalSchema = z
   );
 
 // Schema for updating rental transaction.
-// status & deposit_status sengaja tidak ada: diubah lewat endpoint khusus pemilik/admin
 // (PUT /:id/status, PUT /:id/deposit-status).
 export const updateRentalSchema = z.object({
   tanggal_mulai: z
@@ -56,7 +55,7 @@ export const updateRentalSchema = z.object({
     .number()
     .positive("Deposit amount must be positive")
     .optional(),
-  payment_method: z.string().min(1, "Payment method is required").optional(), // ✅ TAMBAHAN BARU
+  payment_method: lockedPaymentMethodSchema,
 });
 
 // Schema for rental query parameters

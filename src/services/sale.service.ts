@@ -12,11 +12,14 @@ import {
   ForbiddenError,
   NotFoundError,
 } from "../errors/AppError.js";
-import type {
-  CreateSaleInput,
-  UpdateSaleInput,
-} from "../models/sale.model.js";
-import { getPaymentDeadline } from "../utils/payment.js";
+import type { CreateSaleInput, UpdateSaleInput } from "../models/sale.model.js";
+import { getPaymentDeadline, isOnlinePayment } from "../utils/payment.js";
+import {
+  assertPaymentMethodAvailable,
+  createPaymentForOrders,
+  expireUnpaidPayment,
+  startOnlinePayment,
+} from "./payment.service.js";
 import {
   cancelPaymentExpiry,
   schedulePaymentExpiry,
@@ -172,7 +175,10 @@ type PurchasableProduct = Pick<
   "product_id" | "owner_id" | "status" | "stok_jual" | "harga_jual"
 >;
 
-export const assertPurchasable = (product: PurchasableProduct, userId: string) => {
+export const assertPurchasable = (
+  product: PurchasableProduct,
+  userId: string,
+) => {
   if (product.status !== "published") {
     throw new BadRequestError("Product is not available for sale");
   }
@@ -198,7 +204,7 @@ export const insertSale = async (
     userId: string;
     paymentMethod?: string | null;
     shippingAddress?: string | null;
-  }
+  },
 ) => {
   const { product, userId } = params;
   const paymentDeadline = getPaymentDeadline(params.paymentMethod);
@@ -258,7 +264,7 @@ export const insertSale = async (
         amount: sale.total_harga,
         sale_transaction_id: sale.sale_transaction_id,
       },
-      tx
+      tx,
     );
   }
 
@@ -269,7 +275,12 @@ export const insertSale = async (
 export const afterSaleCreated = (sale: {
   sale_transaction_id: string;
   payment_deadline: Date | null;
-}) => schedulePaymentExpiry("sale", sale.sale_transaction_id, sale.payment_deadline);
+}) =>
+  schedulePaymentExpiry(
+    "sale",
+    sale.sale_transaction_id,
+    sale.payment_deadline,
+  );
 
 // Create new sale transaction
 export const createSale = async (saleData: CreateSaleInput, userId: string) => {
@@ -283,21 +294,32 @@ export const createSale = async (saleData: CreateSaleInput, userId: string) => {
   }
 
   assertPurchasable(product, userId);
+  assertPaymentMethodAvailable(saleData.payment_method);
 
   // Start transaction to create sale and update stock
-  const result = await prisma.$transaction((tx) =>
-    insertSale(tx, {
+  const { sale, paymentId } = await prisma.$transaction(async (tx) => {
+    const sale = await insertSale(tx, {
       product,
       userId,
       paymentMethod: saleData.payment_method,
       shippingAddress: saleData.shipping_address,
-    })
-  );
+    });
+    const payment = isOnlinePayment(sale.payment_method)
+      ? await createPaymentForOrders(tx, { userId, rentals: [], sales: [sale] })
+      : null;
+    return { sale, paymentId: payment?.payment_id ?? null };
+  });
 
-  await afterSaleCreated(result);
+  await afterSaleCreated(sale);
   await invalidateProductCache(); // stok jual berkurang
 
-  return result;
+  const payment = paymentId
+    ? {
+        payment_id: paymentId,
+        invoice_url: await startOnlinePayment(paymentId),
+      }
+    : null;
+  return { ...sale, payment_id: paymentId, payment };
 };
 
 // Update sale transaction
@@ -305,7 +327,7 @@ export const updateSale = async (
   id: string,
   saleData: UpdateSaleInput,
   userId: string,
-  userRole: string
+  userRole: string,
 ) => {
   // Check if sale exists
   const sale = await prisma.saleTransaction.findUnique({
@@ -323,7 +345,7 @@ export const updateSale = async (
   // Metode bayar & alamat kirim milik pembeli (atau admin)
   assertAccess(
     isSelfOrAdmin({ userId, role: userRole }, sale.user_id),
-    "Unauthorized to update this sale"
+    "Unauthorized to update this sale",
   );
 
   // Prevent updates if sale is completed or cancelled
@@ -365,7 +387,7 @@ export const updateSale = async (
 export const cancelSale = async (
   id: string,
   userId: string,
-  userRole: string
+  userRole: string,
 ) => {
   const sale = await prisma.saleTransaction.findUnique({
     where: { sale_transaction_id: id },
@@ -382,7 +404,7 @@ export const cancelSale = async (
   // Check authorization (buyer, product owner, or admin can see it)
   assertAccess(
     canAccessTransaction({ userId, role: userRole }, sale),
-    "Unauthorized to cancel this sale"
+    "Unauthorized to cancel this sale",
   );
 
   // If sale is completed
@@ -397,15 +419,21 @@ export const cancelSale = async (
 
   assertAccess(
     canCancelTransaction({ userId, role: userRole }, sale),
-    "Orders can only be cancelled by the buyer before the store confirms them"
+    "Orders can only be cancelled by the buyer before the store confirms them",
   );
 
-  await cancelSaleTransaction(id, sale.product_id);
+  await cancelSaleTransaction(id, sale.product_id, sale.payment_id);
 
-  return prisma.saleTransaction.findUniqueOrThrow({ where: { sale_transaction_id: id } });
+  return prisma.saleTransaction.findUniqueOrThrow({
+    where: { sale_transaction_id: id },
+  });
 };
 
-const cancelSaleTransaction = async (id: string, productId: string) => {
+const cancelSaleTransaction = async (
+  id: string,
+  productId: string,
+  paymentId: string | null
+) => {
   await prisma.$transaction(async (tx) => {
     // Soft cancel (status "cancelled"), sama seperti pembatalan otomatis, supaya pesanan
     // tetap ada di riwayat pembeli. Update bersyarat: kalau ada permintaan batal lain
@@ -433,13 +461,14 @@ const cancelSaleTransaction = async (id: string, productId: string) => {
   });
 
   await cancelPaymentExpiry("sale", id);
+  await expireUnpaidPayment(paymentId);
   await invalidateProductCache();
 };
 
 // Get user's purchase history
 export const getUserSales = async (
   userId: string,
-  filters: SaleFilters = {}
+  filters: SaleFilters = {},
 ) => {
   const { page = 1, limit = 10, status, fulfillment_status } = filters;
   const { currentPage, take, skip } = getPagination(page, limit);
@@ -476,7 +505,7 @@ export const getUserSales = async (
 // Get sales for user's products (as owner)
 export const getOwnerSales = async (
   ownerId: string,
-  filters: SaleFilters = {}
+  filters: SaleFilters = {},
 ) => {
   const { page = 1, limit = 10, status, fulfillment_status } = filters;
   const { currentPage, take, skip } = getPagination(page, limit);
@@ -533,7 +562,7 @@ export const getOwnerSales = async (
 // Update fulfillment status: diproses / siap_diambil / diantar / sampai (Admin/Owner only)
 export const updateSaleFulfillmentStatus = async (
   id: string,
-  fulfillmentStatus: FulfillmentStatus
+  fulfillmentStatus: FulfillmentStatus,
 ) => {
   const sale = await prisma.saleTransaction.findUnique({
     where: { sale_transaction_id: id },
@@ -544,11 +573,15 @@ export const updateSaleFulfillmentStatus = async (
   }
 
   if (sale.status !== "confirmed") {
-    throw new BadRequestError("Sale must be confirmed before updating fulfillment status");
+    throw new BadRequestError(
+      "Sale must be confirmed before updating fulfillment status",
+    );
   }
 
   if (sale.payment_deadline && !sale.paid_at) {
-    throw new BadRequestError("Payment must be confirmed before handing over the item");
+    throw new BadRequestError(
+      "Payment must be confirmed before handing over the item",
+    );
   }
 
   return prisma.$transaction(async (tx) => {
@@ -588,7 +621,7 @@ export const updateSaleFulfillmentStatus = async (
         order_status: fulfillmentStatus,
         sale_transaction_id: id,
       },
-      tx
+      tx,
     );
 
     return updatedSale;
@@ -613,6 +646,10 @@ export const markSaleAsPaid = async (id: string) => {
     throw new BadRequestError("Sale is already paid");
   }
 
+  if (isOnlinePayment(sale.payment_method)) {
+    throw new BadRequestError("Online payments are confirmed automatically by Xendit");
+  }
+
   const paidSale = await prisma.$transaction(async (tx) => {
     const updatedSale = await tx.saleTransaction.update({
       where: { sale_transaction_id: id },
@@ -632,7 +669,7 @@ export const markSaleAsPaid = async (id: string) => {
 // Update sale status (Admin/Owner only)
 export const updateSaleStatus = async (
   id: string,
-  status: TransactionStatus
+  status: TransactionStatus,
 ) => {
   const sale = await prisma.saleTransaction.findUnique({
     where: { sale_transaction_id: id },
@@ -643,21 +680,30 @@ export const updateSaleStatus = async (
   }
 
   if (status === "confirmed" && sale.payment_deadline && !sale.paid_at) {
-    throw new BadRequestError("Payment must be confirmed before accepting this sale");
+    throw new BadRequestError(
+      "Payment must be confirmed before accepting this sale",
+    );
   }
   if (status === "completed" && !sale.paid_at) {
-    throw new BadRequestError("Payment must be confirmed before completing this sale");
+    throw new BadRequestError(
+      "Payment must be confirmed before completing this sale",
+    );
   }
 
   if (status === "cancelled") {
-    await cancelSaleTransaction(id, sale.product_id);
+    await cancelSaleTransaction(id, sale.product_id, sale.payment_id);
   } else {
     const { count } = await prisma.saleTransaction.updateMany({
-      where: { sale_transaction_id: id, status: { notIn: ["completed", "cancelled"] } },
+      where: {
+        sale_transaction_id: id,
+        status: { notIn: ["completed", "cancelled"] },
+      },
       data: { status },
     });
     if (count === 0) {
-      throw new BadRequestError("Completed or cancelled sales cannot change status");
+      throw new BadRequestError(
+        "Completed or cancelled sales cannot change status",
+      );
     }
   }
 

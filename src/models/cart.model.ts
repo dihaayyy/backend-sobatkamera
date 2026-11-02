@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { buyerLocationSchema } from "./geo.model.js";
+import { paymentMethodSchema } from "./payment.model.js";
 
 // Schema for adding a product to the cart
 export const addToCartSchema = z
@@ -60,7 +61,7 @@ export const checkoutCartSchema = z
       )
       .min(1, "Select at least one item to checkout")
       .max(MAX_CHECKOUT_ITEMS, `At most ${MAX_CHECKOUT_ITEMS} items per checkout`),
-    payment_method: z.string().min(1, "Payment method is required").optional(),
+    payment_method: paymentMethodSchema,
     shipping_address: z
       .string()
       .min(10, "Shipping address must be at least 10 characters")

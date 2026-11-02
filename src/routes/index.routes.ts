@@ -13,6 +13,8 @@ import meRoutes from "./me.routes.js";
 import userRoutes from "./user.routes.js";
 import geoRoutes from "./geo.routes.js";
 import storeRoutes from "./store.routes.js";
+import uploadRoutes from "./upload.routes.js";
+import paymentRoutes from "./payment.routes.js";
 
 
 const router = Router();
@@ -31,6 +33,8 @@ router.use("/me", meRoutes);
 router.use("/users", userRoutes);
 router.use("/geo", geoRoutes);
 router.use("/stores", storeRoutes);
+router.use("/uploads", uploadRoutes);
+router.use("/payments", paymentRoutes);
 
 
 export default router;

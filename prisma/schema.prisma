@@ -29,6 +29,28 @@ model User {
   buyerConversations    Conversation[]      @relation("ConversationBuyer")
   sellerConversations   Conversation[]      @relation("ConversationSeller")
   messages              Message[]
+  payments              Payment[]
+}
+
+model Payment {
+  payment_id            String          @id @default(cuid())   
+  xendit_invoice_id     String?         @unique
+  invoice_url           String?         
+  amount                Decimal
+  status                PaymentStatus   @default(pending)
+  expires_at            DateTime        // = tenggat bayar pesanan-pesanannya
+  paid_at               DateTime?
+  payment_channel       String?         // mis. BCA, OVO, QRIS
+  created_at            DateTime        @default(now())
+  updated_at            DateTime        @updatedAt
+
+  user                  User            @relation(fields: [user_id], references: [user_id], onDelete: Cascade)
+  user_id               String
+
+  rentalTransactions    RentalTransaction[]
+  saleTransactions      SaleTransaction[]
+
+  @@index([user_id, created_at])
 }
 
 
@@ -85,11 +107,16 @@ model RentalTransaction {
 
   // Relasi: Transaksi ini untuk satu Product
   product    Product   @relation(fields: [product_id], references: [product_id])
-  product_id String    @map("product_id") 
+  product_id String    @map("product_id")
+
+  // Tagihan online - null untuk bayar di tempat
+  payment    Payment?  @relation(fields: [payment_id], references: [payment_id], onDelete: SetNull)
+  payment_id String?
 
   @@index([user_id, created_at])
   @@index([product_id, status])
   @@index([status, payment_deadline])
+  @@index([payment_id])
 }
 
 model SaleTransaction {
@@ -112,11 +139,16 @@ model SaleTransaction {
 
   // Relasi: Transaksi ini untuk satu Product
   product    Product   @relation(fields: [product_id], references: [product_id])
-  product_id String    @map("product_id") 
+  product_id String    @map("product_id")
+
+  // Tagihan online - null untuk bayar di tempat
+  payment    Payment?  @relation(fields: [payment_id], references: [payment_id], onDelete: SetNull)
+  payment_id String?
 
   @@index([user_id, created_at])
   @@index([product_id, status])
   @@index([status, payment_deadline])
+  @@index([payment_id])
 }
 
 model Review {
@@ -297,6 +329,12 @@ enum TransactionStatus {
   confirmed
   completed
   cancelled
+}
+
+enum PaymentStatus {
+  pending   // menunggu dibayar di halaman Xendit
+  paid
+  expired   // lewat tenggat, atau dibatalkan karena salah satu pesanannya batal
 }
 
 // Status pengiriman/pengambilan barang (terpisah dari status transaksi)

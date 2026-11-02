@@ -12,7 +12,12 @@ import type {
   UpdateCartItemInput,
 } from "../models/cart.model.js";
 import { rentalReach, type Coordinates } from "../utils/geo.js";
-import { rentalAmountDue } from "../utils/payment.js";
+import { isOnlinePayment, rentalAmountDue } from "../utils/payment.js";
+import {
+  assertPaymentMethodAvailable,
+  createPaymentForOrders,
+  startOnlinePayment,
+} from "./payment.service.js";
 import { invalidateProductCache } from "./productCache.service.js";
 import {
   afterRentalCreated,
@@ -306,12 +311,13 @@ export const checkoutCart = async (data: CheckoutCartInput, userId: string) => {
   if (hasPurchase && !data.shipping_address) {
     throw new BadRequestError("Shipping address is required for purchased items");
   }
+  assertPaymentMethodAvailable(data.payment_method);
 
   const ordered = [...cartItems].sort((a, b) =>
     a.product_id < b.product_id ? -1 : a.product_id > b.product_id ? 1 : 0
   );
 
-  const { rentals, sales } = await prisma.$transaction(
+  const { rentals, sales, paymentId } = await prisma.$transaction(
     async (tx) => {
       const rentals: Awaited<ReturnType<typeof insertRental>>[] = [];
       const sales: Awaited<ReturnType<typeof insertSale>>[] = [];
@@ -347,7 +353,11 @@ export const checkoutCart = async (data: CheckoutCartInput, userId: string) => {
         where: { cart_item_id: { in: cartItemIds }, user_id: userId },
       });
 
-      return { rentals, sales };
+      const payment = isOnlinePayment(data.payment_method)
+        ? await createPaymentForOrders(tx, { userId, rentals, sales })
+        : null;
+
+      return { rentals, sales, paymentId: payment?.payment_id ?? null };
     },
     { timeout: 15_000 }
   );
@@ -360,5 +370,9 @@ export const checkoutCart = async (data: CheckoutCartInput, userId: string) => {
     rentals.reduce((sum, rental) => sum + Number(rentalAmountDue(rental)), 0) +
     sales.reduce((sum, sale) => sum + Number(sale.total_harga), 0);
 
-  return { rentals, sales, total_due: totalDue };
+  const payment = paymentId
+    ? { payment_id: paymentId, invoice_url: await startOnlinePayment(paymentId) }
+    : null;
+
+  return { rentals, sales, total_due: totalDue, payment };
 };

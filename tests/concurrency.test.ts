@@ -11,6 +11,7 @@ import { closeQueues } from "../src/queues/queues.js";
 import { cancelRental, createRental, updateRental } from "../src/services/rental.service.js";
 import { cancelSale, createSale } from "../src/services/sale.service.js";
 import { updateProduct } from "../src/services/product.service.js";
+import { createRentalSchema } from "../src/models/rental.model.js";
 import {
   addToCart,
   checkoutCart,
@@ -20,7 +21,7 @@ import {
 
 const TAG = `concurrency-${Date.now()}`;
 const BUYERS = 10;
-const PAY_ON_DELIVERY = "bayar_di_tempat"; // tanpa tenggat bayar, jadi tidak menjadwalkan job
+const PAY_ON_DELIVERY = "bayar_di_tempat" as const; // tanpa tenggat bayar, jadi tidak menjadwalkan job
 
 let ownerId: string;
 const buyerIds: string[] = [];
@@ -199,6 +200,43 @@ describe("sewa (rentang tanggal)", () => {
 
     assert.equal(fulfilled, 1);
     assert.equal(rejected.length, 1);
+  });
+});
+
+describe("deposit sewa (dihitung server)", () => {
+  test("deposit = 30% biaya sewa dibulatkan, tidak bisa diisi penyewa", async () => {
+    const product = await prisma.product.create({
+      data: {
+        nama_kamera: `${TAG} kamera deposit`,
+        kategori: "kamera",
+        stok_sewa: 1,
+        stok_jual: 0,
+        harga_sewa_per_hari: 75_555, // 30% = 22.666,5 -> 22.667
+        status: "published",
+        owner_id: ownerId,
+      },
+    });
+
+    const rental = await createRental(
+      {
+        product_id: product.product_id,
+        tanggal_mulai: day(80),
+        tanggal_selesai: day(81),
+        payment_method: PAY_ON_DELIVERY,
+      },
+      buyerIds[0]
+    );
+    assert.equal(Number(rental.deposit_amount), 22_667);
+
+    // Lewat API: deposit_amount dari penyewa ditolak validasi
+    const attempt = createRentalSchema.safeParse({
+      product_id: product.product_id,
+      tanggal_mulai: day(90),
+      tanggal_selesai: day(91),
+      payment_method: PAY_ON_DELIVERY,
+      deposit_amount: 1,
+    });
+    assert.equal(attempt.success, false);
   });
 });
 

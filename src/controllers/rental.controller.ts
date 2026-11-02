@@ -84,22 +84,16 @@ export const getRentalByIdController = async (req: Request<{ id: string }>, res:
 // POST: Create new rental transaction
 export const createRentalController = async (req: Request, res: Response) => {
   try {
-    const {
-      product_id,
-      tanggal_mulai,
-      tanggal_selesai,
-      deposit_amount,
-      payment_method,
-      buyer_location,
-    } = req.body;
+    const { product_id, tanggal_mulai, tanggal_selesai, payment_method, buyer_location } =
+      req.body;
 
     const userId = req.user!.userId;
 
+    // Deposit tidak diambil dari body: selalu dihitung server
     const rentalData = {
       product_id,
       tanggal_mulai,
       tanggal_selesai,
-      deposit_amount: deposit_amount ? parseFloat(deposit_amount) : undefined,
       payment_method,
       buyer_location,
     };

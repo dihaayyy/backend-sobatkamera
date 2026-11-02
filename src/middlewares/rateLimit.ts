@@ -193,6 +193,14 @@ export const complaintLimiter = rateLimit({
   message: "Too many complaints, please try again later",
 });
 
+export const uploadLimiter = rateLimit({
+  name: "image-upload",
+  windowSeconds: 60 * 60,
+  max: 30,
+  key: byUser,
+  message: "Too many image uploads, please try again later",
+});
+
 export const geocodeLimiter = rateLimit({
   name: "geocode",
   windowSeconds: 60,
