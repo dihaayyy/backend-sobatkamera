@@ -1,10 +1,13 @@
 import type { Prisma } from "@prisma/client";
 
-// Data kontak user yang boleh ikut di respons transaksi
-export const userContactSelect = {
+export const userSummarySelect = {
   user_id: true,
   name: true,
   fullname: true,
+} satisfies Prisma.UserSelect;
+
+export const userContactSelect = {
+  ...userSummarySelect,
   email: true,
 } satisfies Prisma.UserSelect;
 

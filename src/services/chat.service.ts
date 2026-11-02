@@ -2,15 +2,10 @@ import prisma from "../config/prisma.js";
 import { getPagination } from "../utils/pagination.js";
 import { BadRequestError, ForbiddenError, NotFoundError } from "../errors/AppError.js";
 import type { StartConversationInput } from "../models/chat.model.js";
-
-const userSelect = {
-  user_id: true,
-  name: true,
-  fullname: true,
-};
+import { userSummarySelect } from "./selects.js";
 
 const participantSelect = {
-  ...userSelect,
+  ...userSummarySelect,
   store: { select: { nama_toko: true, slug: true } },
 };
 
@@ -197,7 +192,7 @@ export const getConversationMessages = async (
   const [messages] = await Promise.all([
     prisma.message.findMany({
       where: { ...where, ...cursorFilter },
-      include: { sender: { select: userSelect } },
+      include: { sender: { select: userSummarySelect } },
       orderBy: [{ created_at: "desc" }, { message_id: "desc" }],
       take: take + 1,
     }),
@@ -230,7 +225,7 @@ export const sendMessage = async (
         sender_id: userId,
         content,
       },
-      include: { sender: { select: userSelect } },
+      include: { sender: { select: userSummarySelect } },
     });
 
     await tx.conversation.update({
