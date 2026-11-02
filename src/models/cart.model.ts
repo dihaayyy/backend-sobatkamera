@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { buyerLocationSchema } from "./geo.model.js";
 
 // Schema for adding a product to the cart
 export const addToCartSchema = z
@@ -54,6 +55,7 @@ export const checkoutCartSchema = z
               return new Date(date) >= today;
             }, "Start date must be today or in the future")
             .optional(),
+          expected_price: z.number().nonnegative().optional(),
         })
       )
       .min(1, "Select at least one item to checkout")
@@ -63,6 +65,7 @@ export const checkoutCartSchema = z
       .string()
       .min(10, "Shipping address must be at least 10 characters")
       .optional(),
+    buyer_location: buyerLocationSchema.optional(),
   })
   .refine(
     (data) => new Set(data.items.map((item) => item.cart_item_id)).size === data.items.length,

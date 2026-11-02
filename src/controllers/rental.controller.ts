@@ -90,6 +90,7 @@ export const createRentalController = async (req: Request, res: Response) => {
       tanggal_selesai,
       deposit_amount,
       payment_method,
+      buyer_location,
     } = req.body;
 
     const userId = req.user!.userId;
@@ -100,6 +101,7 @@ export const createRentalController = async (req: Request, res: Response) => {
       tanggal_selesai,
       deposit_amount: deposit_amount ? parseFloat(deposit_amount) : undefined,
       payment_method,
+      buyer_location,
     };
 
     const rental = await createRental(rentalData, userId);

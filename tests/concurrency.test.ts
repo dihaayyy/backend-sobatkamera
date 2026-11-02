@@ -11,7 +11,12 @@ import { closeQueues } from "../src/queues/queues.js";
 import { cancelRental, createRental, updateRental } from "../src/services/rental.service.js";
 import { cancelSale, createSale } from "../src/services/sale.service.js";
 import { updateProduct } from "../src/services/product.service.js";
-import { checkoutCart } from "../src/services/cart.service.js";
+import {
+  addToCart,
+  checkoutCart,
+  getCart,
+  updateCartItem,
+} from "../src/services/cart.service.js";
 
 const TAG = `concurrency-${Date.now()}`;
 const BUYERS = 10;
@@ -69,11 +74,13 @@ before(async () => {
 });
 
 after(async () => {
-  const userIds = [ownerId, ...buyerIds];
-  await prisma.rentalTransaction.deleteMany({ where: { user_id: { in: userIds } } });
-  await prisma.saleTransaction.deleteMany({ where: { user_id: { in: userIds } } });
-  await prisma.product.deleteMany({ where: { owner_id: ownerId } });
-  await prisma.user.deleteMany({ where: { user_id: { in: userIds } } });
+  if (ownerId) {
+    const userIds = [ownerId, ...buyerIds];
+    await prisma.rentalTransaction.deleteMany({ where: { user_id: { in: userIds } } });
+    await prisma.saleTransaction.deleteMany({ where: { user_id: { in: userIds } } });
+    await prisma.product.deleteMany({ where: { owner_id: ownerId } });
+    await prisma.user.deleteMany({ where: { user_id: { in: userIds } } });
+  }
   await prisma.$disconnect();
   await closeQueues();
   await closeRedis();
@@ -351,6 +358,65 @@ describe("checkout keranjang (banyak produk, satu transaksi)", () => {
     await prisma.cartItem.deleteMany({ where: { user_id: { in: buyerIds } } });
   });
 
+  test("harga berubah setelah keranjang dibuka -> ditolak dengan daftar perubahan", async () => {
+    const product = await createProduct({ stok_jual: 2 }); // harga_jual 5.000.000
+    const [item] = await fillCart(buyerIds[0], [product.product_id]);
+
+    // Penjual menaikkan harga saat pembeli masih melihat harga lama
+    await prisma.product.update({
+      where: { product_id: product.product_id },
+      data: { harga_jual: 5_500_000 },
+    });
+
+    const checkout = (expected_price: number) =>
+      checkoutCart(
+        {
+          items: [{ ...item, expected_price }],
+          shipping_address: address,
+          payment_method: PAY_ON_DELIVERY,
+        },
+        buyerIds[0]
+      );
+
+    await assert.rejects(checkout(5_000_000), (error: any) => {
+      assert.equal(error.statusCode, 409);
+      assert.deepEqual(error.details.price_changes, [
+        {
+          cart_item_id: item.cart_item_id,
+          nama_kamera: product.nama_kamera,
+          mode: "beli",
+          old_price: 5_000_000,
+          new_price: 5_500_000,
+        },
+      ]);
+      return true;
+    });
+    assert.equal(await prisma.cartItem.count({ where: { user_id: buyerIds[0] } }), 1);
+
+    // Setelah melihat harga baru, checkout berhasil dengan harga baru
+    const { sales } = await checkout(5_500_000);
+    assert.equal(Number(sales[0].total_harga), 5_500_000);
+  });
+
+  test("keranjang mengingat harga saat ditambahkan (tanda naik/turun)", async () => {
+    const product = await createProduct({ stok_sewa: 1, stok_jual: 1 }); // sewa 100rb, jual 5jt
+    const added = await addToCart({ product_id: product.product_id, mode: "beli" }, buyerIds[2]);
+    assert.equal(added.price_at_add, 5_000_000);
+
+    await prisma.product.update({
+      where: { product_id: product.product_id },
+      data: { harga_jual: 4_500_000 },
+    });
+    const [item] = (await getCart(buyerIds[2])).items;
+    assert.equal(item.price, 4_500_000);
+    assert.equal(item.price_at_add, 5_000_000, "harga lama tetap tercatat");
+
+    // Ganti ke sewa: acuan ikut berganti ke harga sewa yang berlaku
+    const switched = await updateCartItem(item.cart_item_id, buyerIds[2], { mode: "sewa" });
+    assert.equal(switched.price_at_add, 100_000);
+    await prisma.cartItem.deleteMany({ where: { user_id: buyerIds[2] } });
+  });
+
   test("sewa dari keranjang memakai kunci yang sama dengan pesan langsung", async () => {
     const product = await createProduct({ stok_sewa: 1 });
     const cartItem = await prisma.cartItem.create({
@@ -382,6 +448,104 @@ describe("checkout keranjang (banyak produk, satu transaksi)", () => {
     assert.equal(fulfilled, 1);
     assert.match(rejected[0].reason.message, /already booked/);
     await prisma.cartItem.deleteMany({ where: { user_id: buyerIds[0] } });
+  });
+});
+
+describe("jangkauan sewa toko (dicek backend, bukan hanya UI)", () => {
+  const BANDUNG = { lat: -6.9175, lng: 107.6191 };
+  const NEAR = { lat: -6.93, lng: 107.6 }; // ± 2,5 km
+  const JAKARTA = { lat: -6.2, lng: 106.8 }; // ± 120 km
+  let storeOwnerId: string;
+  let productId: string;
+
+  before(async () => {
+    const owner = await prisma.user.create({
+      data: {
+        name: `${TAG}-toko`,
+        email: `${TAG}-toko@test.local`,
+        password: "x",
+        is_verified: true,
+        store: {
+          create: {
+            nama_toko: `${TAG} toko`,
+            slug: `${TAG}-toko`,
+            kota: "Kota Bandung",
+            latitude: BANDUNG.lat,
+            longitude: BANDUNG.lng,
+            radius_sewa_km: 25,
+          },
+        },
+      },
+    });
+    storeOwnerId = owner.user_id;
+    const product = await prisma.product.create({
+      data: {
+        nama_kamera: `${TAG} kamera toko`,
+        kategori: "kamera",
+        stok_sewa: 5,
+        stok_jual: 0,
+        harga_sewa_per_hari: 100_000,
+        status: "published",
+        owner_id: storeOwnerId,
+      },
+    });
+    productId = product.product_id;
+  });
+
+  after(async () => {
+    // Filter Prisma bernilai undefined = tanpa filter (menghapus SEMUA baris),
+    // jadi jangan bersih-bersih kalau before() gagal sebelum id terisi
+    if (!storeOwnerId) return;
+    const ofStore = { product: { owner_id: storeOwnerId } };
+    await prisma.cartItem.deleteMany({ where: ofStore });
+    await prisma.rentalTransaction.deleteMany({ where: ofStore });
+    await prisma.product.deleteMany({ where: { owner_id: storeOwnerId } });
+    await prisma.user.delete({ where: { user_id: storeOwnerId } }); // toko ikut terhapus (cascade)
+  });
+
+  const rent = (buyer_location?: { lat: number; lng: number }) =>
+    createRental(
+      {
+        product_id: productId,
+        tanggal_mulai: day(60),
+        tanggal_selesai: day(61),
+        payment_method: PAY_ON_DELIVERY,
+        buyer_location,
+      },
+      buyerIds[0]
+    );
+
+  test("tanpa lokasi pembeli -> ditolak", async () => {
+    await assert.rejects(rent(), /Share your location/);
+  });
+
+  test("di luar radius -> ditolak", async () => {
+    await assert.rejects(rent(JAKARTA), /outside its 25 km rental range/);
+  });
+
+  test("dalam radius -> berhasil", async () => {
+    await rent(NEAR);
+  });
+
+  test("checkout keranjang di luar radius -> ditolak, keranjang utuh", async () => {
+    const cartItem = await prisma.cartItem.create({
+      data: { user_id: buyerIds[1], product_id: productId, mode: "sewa", rental_days: 1 },
+    });
+    const checkout = (buyer_location?: { lat: number; lng: number }) =>
+      checkoutCart(
+        {
+          items: [{ cart_item_id: cartItem.cart_item_id, tanggal_mulai: day(70).slice(0, 10) }],
+          payment_method: PAY_ON_DELIVERY,
+          buyer_location,
+        },
+        buyerIds[1]
+      );
+
+    await assert.rejects(checkout(JAKARTA), /outside its 25 km rental range/);
+    assert.equal(await prisma.cartItem.count({ where: { user_id: buyerIds[1] } }), 1);
+
+    await checkout(NEAR);
+    assert.equal(await prisma.cartItem.count({ where: { user_id: buyerIds[1] } }), 0);
   });
 });
 

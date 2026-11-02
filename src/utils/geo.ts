@@ -14,7 +14,20 @@ export const distanceKm = (from: Coordinates, to: Coordinates) => {
   return 2 * EARTH_RADIUS_KM * Math.asin(Math.sqrt(a));
 };
 
-type StoreLocation = {
+// ?lat=...&lng=... -> lokasi pembeli - diabaikan kalau tidak lengkap atau tidak valid
+export const parseBuyerLocation = (query: {
+  lat?: unknown;
+  lng?: unknown;
+}): Coordinates | undefined => {
+  if (!query.lat || !query.lng) return undefined;
+  const lat = Number(query.lat);
+  const lng = Number(query.lng);
+  const valid =
+    Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180;
+  return valid ? { lat, lng } : undefined;
+};
+
+export type StoreLocation = {
   latitude: number | null;
   longitude: number | null;
   radius_sewa_km: number;

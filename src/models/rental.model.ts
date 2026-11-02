@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { buyerLocationSchema } from "./geo.model.js";
 
 // Schema for creating a rental transaction
 export const createRentalSchema = z
@@ -17,7 +18,8 @@ export const createRentalSchema = z
       .number()
       .positive("Deposit amount must be positive")
       .optional(),
-    payment_method: z.string().min(1, "Payment method is required").optional(), // ✅ TAMBAHAN BARU
+    payment_method: z.string().min(1, "Payment method is required").optional(), 
+    buyer_location: buyerLocationSchema.optional(),
   })
   .refine(
     (data) => {

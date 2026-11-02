@@ -18,6 +18,7 @@ import type {
   UpdateRentalInput,
 } from "../models/rental.model.js";
 import { getPaymentDeadline, rentalAmountDue } from "../utils/payment.js";
+import { rentalReach, type Coordinates, type StoreLocation } from "../utils/geo.js";
 import {
   cancelPaymentExpiry,
   rescheduleRentalReminder,
@@ -255,6 +256,34 @@ export const assertRentable = (product: RentableProduct, userId: string) => {
   }
 };
 
+export const storeLocationSelect = {
+  latitude: true,
+  longitude: true,
+  radius_sewa_km: true,
+} satisfies Prisma.StoreSelect;
+
+// Jangkauan sewa juga dicek di sini, bukan hanya lewat tombol yang dimatikan di UI.
+export const assertInRentalRange = (
+  store: StoreLocation | null | undefined,
+  buyer?: Coordinates,
+) => {
+  // Toko yang belum menandai lokasinya di peta tidak membatasi jangkauan
+  if (!store || store.latitude === null || store.longitude === null) return;
+
+  if (!buyer) {
+    throw new BadRequestError(
+      `This store only rents within ${store.radius_sewa_km} km. Share your location to continue`,
+    );
+  }
+
+  const { jarak_km, dalam_jangkauan_sewa } = rentalReach(store, buyer);
+  if (!dalam_jangkauan_sewa) {
+    throw new BadRequestError(
+      `Your location is ${jarak_km} km from the store, outside its ${store.radius_sewa_km} km rental range`,
+    );
+  }
+};
+
 export const insertRental = async (
   tx: Prisma.TransactionClient,
   params: {
@@ -368,6 +397,7 @@ export const createRental = async (
   // Validate product exists and has rental stock
   const product = await prisma.product.findUnique({
     where: { product_id: rentalData.product_id },
+    include: { owner: { select: { store: { select: storeLocationSelect } } } },
   });
 
   if (!product) {
@@ -375,6 +405,7 @@ export const createRental = async (
   }
 
   assertRentable(product, userId);
+  assertInRentalRange(product.owner.store, rentalData.buyer_location);
 
   const result = await prisma.$transaction((tx) =>
     insertRental(tx, {

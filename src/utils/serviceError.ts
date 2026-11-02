@@ -13,7 +13,7 @@ export const sendServiceError = (
     if (error instanceof TooManyRequestsError && error.retryAfterSeconds) {
       res.setHeader("Retry-After", String(error.retryAfterSeconds));
     }
-    return response.error(res, error.message, error.statusCode);
+    return response.error(res, error.message, error.statusCode, error.details);
   }
   console.error(`${fallbackMessage}:`, error);
   return response.error(res, fallbackMessage, 500, error.message);

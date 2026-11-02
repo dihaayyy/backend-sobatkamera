@@ -227,6 +227,7 @@ model CartItem {
   cart_item_id          String           @id @default(cuid())
   mode                  TransactionType
   rental_days           Int?             // khusus sewa
+  price_at_add          Decimal?
   created_at            DateTime         @default(now())
   updated_at            DateTime         @updatedAt
 

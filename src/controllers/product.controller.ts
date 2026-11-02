@@ -12,18 +12,8 @@ import {
 import { response } from "../utils/response.js";
 import { sendServiceError } from "../utils/serviceError.js";
 import type { Prisma } from "@prisma/client";
-import type { Coordinates } from "../utils/geo.js";
+import { parseBuyerLocation } from "../utils/geo.js";
 import type { UpdateProductStatusInput } from "../models/product.model.js";
-
-// ?lat=...&lng=... -> lokasi pembeli; diabaikan kalau tidak lengkap atau tidak valid
-const parseBuyerLocation = (query: QueryParams): Coordinates | undefined => {
-  if (!query.lat || !query.lng) return undefined;
-  const lat = Number(query.lat);
-  const lng = Number(query.lng);
-  const valid =
-    Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180;
-  return valid ? { lat, lng } : undefined;
-};
 
 // GET: Get all products with filtering and pagination
 export const getAllProductsController = async (req: Request, res: Response) => {

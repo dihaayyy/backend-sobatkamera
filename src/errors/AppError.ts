@@ -1,7 +1,12 @@
-// Error yang membawa status HTTP-nya sendiri.
-// Service melempar salah satu class di bawah, controller/errorHandler tinggal membaca statusCode.
+/* Error yang membawa status HTTP-nya sendiri.
+Service melempar salah satu class di bawah, controller/errorHandler tinggal membaca statusCode.
+details (opsional) dikirim ke klien di field `error`. */
 export class AppError extends Error {
-  constructor(message: string, public statusCode = 500) {
+  constructor(
+    message: string,
+    public statusCode = 500,
+    public details?: unknown,
+  ) {
     super(message);
     this.name = new.target.name;
   }
@@ -32,8 +37,8 @@ export class NotFoundError extends AppError {
 }
 
 export class ConflictError extends AppError {
-  constructor(message = "Conflict") {
-    super(message, 409);
+  constructor(message = "Conflict", details?: unknown) {
+    super(message, 409, details);
   }
 }
 
