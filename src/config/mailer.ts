@@ -26,6 +26,36 @@ const isDryRun = () => process.env.MAIL_DRY_RUN === "true";
 
 type MailOptions = Parameters<typeof transporter.sendMail>[0];
 
+const BREVO_API_URL = "https://api.brevo.com/v3/smtp/email";
+
+const sendViaBrevo = async (mail: MailOptions) => {
+  const from = mail.from as { name: string; address: string };
+  const response = await fetch(BREVO_API_URL, {
+    method: "POST",
+    headers: {
+      "api-key": process.env.BREVO_API_KEY as string,
+      "content-type": "application/json",
+      accept: "application/json",
+    },
+    body: JSON.stringify({
+      sender: { name: from.name, email: from.address },
+      to: [{ email: String(mail.to) }],
+      subject: mail.subject,
+      htmlContent: mail.html,
+      textContent: mail.text,
+    }),
+    signal: AbortSignal.timeout(10_000),
+  });
+  const json = (await response.json().catch(() => null)) as
+    | { messageId?: string; message?: string }
+    | null;
+  // Dilempar supaya job email dicoba ulang oleh BullMQ
+  if (!response.ok) {
+    throw new Error(`Brevo ${response.status}: ${json?.message ?? "failed to send email"}`);
+  }
+  return { messageId: json?.messageId ?? "brevo" };
+};
+
 const deliver = async (mailOptions: MailOptions) => {
   if (isDryRun()) {
     console.log(
@@ -33,15 +63,18 @@ const deliver = async (mailOptions: MailOptions) => {
     );
     return { messageId: "dry-run" };
   }
+  if (process.env.BREVO_API_KEY) return sendViaBrevo(mailOptions);
+
   const info = await transporter.sendMail(mailOptions);
   const preview = nodemailer.getTestMessageUrl(info);
   if (preview) console.log(`[mail:preview] ${preview}`);
   return info;
 };
 
+// EMAIL_FROM: alamat pengirim yang terverifikasi di Brevo; default EMAIL_USER (akun SMTP)
 const sender = () => ({
   name: "SobatKamera Team",
-  address: process.env.EMAIL_USER as string,
+  address: (process.env.EMAIL_FROM || process.env.EMAIL_USER) as string,
 });
 
 // Teks dari pengguna (mis. nama produk) wajib di-escape sebelum masuk HTML email
@@ -105,10 +138,7 @@ export const sendOTPEmail = async (
 ) => {
   try {
     const mailOptions = {
-      from: {
-        name: "SobatKamera Team",
-        address: process.env.EMAIL_USER as string,
-      },
+      from: sender(),
       to: userEmail,
       subject: "Email Verification - Sobat Kamera",
       html: `

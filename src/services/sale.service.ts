@@ -5,7 +5,7 @@ import type {
   TransactionStatus,
 } from "@prisma/client";
 import prisma from "../config/prisma.js";
-import { getPagination } from "../utils/pagination.js";
+import { getPagination, pageMeta } from "../utils/pagination.js";
 import {
   BadRequestError,
   ConflictError,
@@ -30,6 +30,7 @@ import {
 } from "./notification.service.js";
 import { invalidateProductCache } from "./productCache.service.js";
 import { buyerOrderProductSelect } from "./product.service.js";
+import { transactionDetailInclude, userContactSelect } from "./selects.js";
 import {
   assertAccess,
   canAccessTransaction,
@@ -47,6 +48,20 @@ export interface SaleFilters {
   payment_method?: string;
 }
 
+// Ambil penjualan beserta pemilik produknya (untuk cek akses)
+const findSaleOrThrow = async (id: string) => {
+  const sale = await prisma.saleTransaction.findUnique({
+    where: { sale_transaction_id: id },
+    include: { product: { select: { owner_id: true } } },
+  });
+
+  if (!sale) {
+    throw new NotFoundError("Sale transaction not found");
+  }
+
+  return sale;
+};
+
 // Get all sale transactions with filtering
 export const getAllSales = async (filters: SaleFilters = {}) => {
   const {
@@ -62,27 +77,11 @@ export const getAllSales = async (filters: SaleFilters = {}) => {
   const { currentPage, take, skip } = getPagination(page, limit);
   const where: Prisma.SaleTransactionWhereInput = {};
 
-  // Filter by status
-  if (status) {
-    where.status = status as TransactionStatus;
-  }
-
-  // Filter by fulfillment status
-  if (fulfillment_status) {
+  if (status) where.status = status as TransactionStatus;
+  if (fulfillment_status)
     where.fulfillment_status = fulfillment_status as FulfillmentStatus;
-  }
-
-  // Filter by user
-  if (user_id) {
-    where.user_id = user_id;
-  }
-
-  // Filter by product
-  if (product_id) {
-    where.product_id = product_id;
-  }
-
-  // Filter by payment method
+  if (user_id) where.user_id = user_id;
+  if (product_id) where.product_id = product_id;
   if (payment_method) {
     where.payment_method = { contains: payment_method, mode: "insensitive" };
   }
@@ -91,14 +90,7 @@ export const getAllSales = async (filters: SaleFilters = {}) => {
     prisma.saleTransaction.findMany({
       where,
       include: {
-        user: {
-          select: {
-            user_id: true,
-            name: true,
-            fullname: true,
-            email: true,
-          },
-        },
+        user: { select: userContactSelect },
         product: {
           select: {
             product_id: true,
@@ -106,14 +98,7 @@ export const getAllSales = async (filters: SaleFilters = {}) => {
             deskripsi: true,
             harga_jual: true,
             stok_jual: true,
-            owner: {
-              select: {
-                user_id: true,
-                name: true,
-                fullname: true,
-                email: true,
-              },
-            },
+            owner: { select: userContactSelect },
           },
         },
       },
@@ -124,43 +109,14 @@ export const getAllSales = async (filters: SaleFilters = {}) => {
     prisma.saleTransaction.count({ where }),
   ]);
 
-  return {
-    sales,
-    meta: {
-      total: totalSales,
-      page: currentPage,
-      limit: take,
-      totalPages: Math.ceil(totalSales / take),
-    },
-  };
+  return { sales, meta: pageMeta(totalSales, currentPage, take) };
 };
 
 // Get sale transaction by ID
 export const getSaleById = async (id: string) => {
   const sale = await prisma.saleTransaction.findUnique({
     where: { sale_transaction_id: id },
-    include: {
-      user: {
-        select: {
-          user_id: true,
-          name: true,
-          fullname: true,
-          email: true,
-        },
-      },
-      product: {
-        include: {
-          owner: {
-            select: {
-              user_id: true,
-              name: true,
-              fullname: true,
-              email: true,
-            },
-          },
-        },
-      },
-    },
+    include: transactionDetailInclude,
   });
 
   if (!sale) {
@@ -228,28 +184,7 @@ export const insertSale = async (
       payment_deadline: paymentDeadline,
       status: "pending",
     },
-    include: {
-      user: {
-        select: {
-          user_id: true,
-          name: true,
-          fullname: true,
-          email: true,
-        },
-      },
-      product: {
-        include: {
-          owner: {
-            select: {
-              user_id: true,
-              name: true,
-              fullname: true,
-              email: true,
-            },
-          },
-        },
-      },
-    },
+    include: transactionDetailInclude,
   });
 
   // Ingatkan pembeli untuk membayar sebelum tenggat
@@ -329,18 +264,7 @@ export const updateSale = async (
   userId: string,
   userRole: string,
 ) => {
-  // Check if sale exists
-  const sale = await prisma.saleTransaction.findUnique({
-    where: { sale_transaction_id: id },
-    include: {
-      user: true,
-      product: { include: { owner: true } },
-    },
-  });
-
-  if (!sale) {
-    throw new NotFoundError("Sale transaction not found");
-  }
+  const sale = await findSaleOrThrow(id);
 
   // Metode bayar & alamat kirim milik pembeli (atau admin)
   assertAccess(
@@ -353,34 +277,11 @@ export const updateSale = async (
     throw new ForbiddenError("Cannot update completed or cancelled sale");
   }
 
-  const updatedSale = await prisma.saleTransaction.update({
+  return prisma.saleTransaction.update({
     where: { sale_transaction_id: id },
     data: saleData,
-    include: {
-      user: {
-        select: {
-          user_id: true,
-          name: true,
-          fullname: true,
-          email: true,
-        },
-      },
-      product: {
-        include: {
-          owner: {
-            select: {
-              user_id: true,
-              name: true,
-              fullname: true,
-              email: true,
-            },
-          },
-        },
-      },
-    },
+    include: transactionDetailInclude,
   });
-
-  return updatedSale;
 };
 
 // Cancel sale transaction
@@ -389,17 +290,7 @@ export const cancelSale = async (
   userId: string,
   userRole: string,
 ) => {
-  const sale = await prisma.saleTransaction.findUnique({
-    where: { sale_transaction_id: id },
-    include: {
-      user: true,
-      product: { include: { owner: true } },
-    },
-  });
-
-  if (!sale) {
-    throw new NotFoundError("Sale transaction not found");
-  }
+  const sale = await findSaleOrThrow(id);
 
   // Check authorization (buyer, product owner, or admin can see it)
   assertAccess(
@@ -407,12 +298,10 @@ export const cancelSale = async (
     "Unauthorized to cancel this sale",
   );
 
-  // If sale is completed
   if (sale.status === "completed") {
     throw new ForbiddenError("Cannot cancel completed sale");
   }
 
-  // if sale is cancelled
   if (sale.status === "cancelled") {
     throw new ForbiddenError("Sale is already cancelled");
   }
@@ -465,18 +354,27 @@ const cancelSaleTransaction = async (
   await invalidateProductCache();
 };
 
+// Filter status yang sama untuk riwayat pembeli dan daftar pesanan pemilik
+const saleStatusFilter = ({
+  status,
+  fulfillment_status,
+}: SaleFilters): Prisma.SaleTransactionWhereInput => ({
+  ...(status && { status: status as TransactionStatus }),
+  ...(fulfillment_status && {
+    fulfillment_status: fulfillment_status as FulfillmentStatus,
+  }),
+});
+
 // Get user's purchase history
 export const getUserSales = async (
   userId: string,
   filters: SaleFilters = {},
 ) => {
-  const { page = 1, limit = 10, status, fulfillment_status } = filters;
-  const { currentPage, take, skip } = getPagination(page, limit);
-  const where: Prisma.SaleTransactionWhereInput = { user_id: userId };
-
-  if (status) where.status = status as TransactionStatus;
-  if (fulfillment_status)
-    where.fulfillment_status = fulfillment_status as FulfillmentStatus;
+  const { currentPage, take, skip } = getPagination(filters.page, filters.limit);
+  const where: Prisma.SaleTransactionWhereInput = {
+    user_id: userId,
+    ...saleStatusFilter(filters),
+  };
 
   const [sales, totalSales] = await Promise.all([
     prisma.saleTransaction.findMany({
@@ -491,15 +389,7 @@ export const getUserSales = async (
     prisma.saleTransaction.count({ where }),
   ]);
 
-  return {
-    sales,
-    meta: {
-      total: totalSales,
-      page: currentPage,
-      limit: take,
-      totalPages: Math.ceil(totalSales / take),
-    },
-  };
+  return { sales, meta: pageMeta(totalSales, currentPage, take) };
 };
 
 // Get sales for user's products (as owner)
@@ -507,31 +397,17 @@ export const getOwnerSales = async (
   ownerId: string,
   filters: SaleFilters = {},
 ) => {
-  const { page = 1, limit = 10, status, fulfillment_status } = filters;
-  const { currentPage, take, skip } = getPagination(page, limit);
-
+  const { currentPage, take, skip } = getPagination(filters.page, filters.limit);
   const where: Prisma.SaleTransactionWhereInput = {
-    product: {
-      owner_id: ownerId,
-    },
+    product: { owner_id: ownerId },
+    ...saleStatusFilter(filters),
   };
-
-  if (status) where.status = status as TransactionStatus;
-  if (fulfillment_status)
-    where.fulfillment_status = fulfillment_status as FulfillmentStatus;
 
   const [sales, totalSales] = await Promise.all([
     prisma.saleTransaction.findMany({
       where,
       include: {
-        user: {
-          select: {
-            user_id: true,
-            name: true,
-            fullname: true,
-            email: true,
-          },
-        },
+        user: { select: userContactSelect },
         product: {
           select: {
             product_id: true,
@@ -548,15 +424,7 @@ export const getOwnerSales = async (
     prisma.saleTransaction.count({ where }),
   ]);
 
-  return {
-    sales,
-    meta: {
-      total: totalSales,
-      page: currentPage,
-      limit: take,
-      totalPages: Math.ceil(totalSales / take),
-    },
-  };
+  return { sales, meta: pageMeta(totalSales, currentPage, take) };
 };
 
 // Update fulfillment status: diproses / siap_diambil / diantar / sampai (Admin/Owner only)
@@ -564,13 +432,7 @@ export const updateSaleFulfillmentStatus = async (
   id: string,
   fulfillmentStatus: FulfillmentStatus,
 ) => {
-  const sale = await prisma.saleTransaction.findUnique({
-    where: { sale_transaction_id: id },
-  });
-
-  if (!sale) {
-    throw new NotFoundError("Sale transaction not found");
-  }
+  const sale = await findSaleOrThrow(id);
 
   if (sale.status !== "confirmed") {
     throw new BadRequestError(
@@ -588,28 +450,7 @@ export const updateSaleFulfillmentStatus = async (
     const updatedSale = await tx.saleTransaction.update({
       where: { sale_transaction_id: id },
       data: { fulfillment_status: fulfillmentStatus },
-      include: {
-        user: {
-          select: {
-            user_id: true,
-            name: true,
-            fullname: true,
-            email: true,
-          },
-        },
-        product: {
-          include: {
-            owner: {
-              select: {
-                user_id: true,
-                name: true,
-                fullname: true,
-                email: true,
-              },
-            },
-          },
-        },
-      },
+      include: transactionDetailInclude,
     });
 
     await createNotification(
@@ -630,13 +471,7 @@ export const updateSaleFulfillmentStatus = async (
 
 // Mark sale as paid (Admin/Owner only)
 export const markSaleAsPaid = async (id: string) => {
-  const sale = await prisma.saleTransaction.findUnique({
-    where: { sale_transaction_id: id },
-  });
-
-  if (!sale) {
-    throw new NotFoundError("Sale transaction not found");
-  }
+  const sale = await findSaleOrThrow(id);
 
   if (sale.status === "cancelled") {
     throw new BadRequestError("Cannot pay a cancelled sale");
@@ -671,13 +506,7 @@ export const updateSaleStatus = async (
   id: string,
   status: TransactionStatus,
 ) => {
-  const sale = await prisma.saleTransaction.findUnique({
-    where: { sale_transaction_id: id },
-  });
-
-  if (!sale) {
-    throw new NotFoundError("Sale transaction not found");
-  }
+  const sale = await findSaleOrThrow(id);
 
   if (status === "confirmed" && sale.payment_deadline && !sale.paid_at) {
     throw new BadRequestError(
@@ -707,31 +536,7 @@ export const updateSaleStatus = async (
     }
   }
 
-  const updatedSale = await prisma.saleTransaction.findUniqueOrThrow({
-    where: { sale_transaction_id: id },
-    include: {
-      user: {
-        select: {
-          user_id: true,
-          name: true,
-          fullname: true,
-          email: true,
-        },
-      },
-      product: {
-        include: {
-          owner: {
-            select: {
-              user_id: true,
-              name: true,
-              fullname: true,
-              email: true,
-            },
-          },
-        },
-      },
-    },
-  });
+  const updatedSale = await getSaleById(id);
 
   // Detail produk menampilkan status penjualan
   await invalidateProductCache();

@@ -1,6 +1,6 @@
 import type { ComplaintStatus, Prisma } from "@prisma/client";
 import prisma from "../config/prisma.js";
-import { getPagination } from "../utils/pagination.js";
+import { getPagination, pageMeta } from "../utils/pagination.js";
 import { BadRequestError, ForbiddenError, NotFoundError } from "../errors/AppError.js";
 import { assertAccess, canManageProduct } from "../utils/access.js";
 import { createNotification } from "./notification.service.js";
@@ -77,12 +77,7 @@ const paginate = async (
 
   return {
     complaints,
-    meta: {
-      total,
-      page: currentPage,
-      limit: take,
-      totalPages: Math.ceil(total / take),
-    },
+    meta: pageMeta(total, currentPage, take),
   };
 };
 

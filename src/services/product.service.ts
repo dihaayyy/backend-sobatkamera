@@ -1,6 +1,6 @@
 import type { Prisma, Product, ProductVerificationStatus } from "@prisma/client";
 import prisma from "../config/prisma.js";
-import { getPagination } from "../utils/pagination.js";
+import { getPagination, pageMeta } from "../utils/pagination.js";
 import { ConflictError, NotFoundError } from "../errors/AppError.js";
 import type { AuthUser } from "../types/express.js";
 import { assertAccess, canManageProduct } from "../utils/access.js";
@@ -249,12 +249,7 @@ export const getAllProducts = async (
 
   return {
     products: products.map((product) => withRentalReach(product, buyer)),
-    meta: {
-      total: totalProducts,
-      page: currentPage,
-      limit: take,
-      totalPages: Math.ceil(totalProducts / take),
-    },
+    meta: pageMeta(totalProducts, currentPage, take),
   };
 };
 
@@ -501,12 +496,7 @@ export const getProductsByOwner = async (
 
   return {
     products,
-    meta: {
-      total: totalProducts,
-      page: currentPage,
-      limit: take,
-      totalPages: Math.ceil(totalProducts / take),
-    },
+    meta: pageMeta(totalProducts, currentPage, take),
   };
 };
 

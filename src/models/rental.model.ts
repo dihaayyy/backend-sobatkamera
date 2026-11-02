@@ -68,7 +68,7 @@ export const rentalQuerySchema = z.object({
   product_id: z.string().optional(),
   start_date: z.string().optional(),
   end_date: z.string().optional(),
-  payment_method: z.string().optional(), // ✅ TAMBAHAN BARU untuk filtering
+  payment_method: z.string().optional(),
   fulfillment_status: z
     .enum(["diproses", "siap_diambil", "diantar", "sampai"])
     .optional(),

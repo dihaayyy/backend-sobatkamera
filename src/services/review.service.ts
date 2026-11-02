@@ -1,6 +1,6 @@
 import type { Prisma } from "@prisma/client";
 import prisma from "../config/prisma.js";
-import { getPagination } from "../utils/pagination.js";
+import { getPagination, pageMeta } from "../utils/pagination.js";
 import { BadRequestError, NotFoundError } from "../errors/AppError.js";
 import { assertAccess, isSelfOrAdmin } from "../utils/access.js";
 import { invalidateProductCache } from "./productCache.service.js";
@@ -103,12 +103,7 @@ export const getAllReviews = async (filters: ReviewFilters = {}) => {
 
   return {
     reviews,
-    meta: {
-      total: totalReviews,
-      page: currentPage,
-      limit: take,
-      totalPages: Math.ceil(totalReviews / take),
-    },
+    meta: pageMeta(totalReviews, currentPage, take),
   };
 };
 
@@ -178,12 +173,7 @@ export const getProductReviews = async (
 
   return {
     reviews,
-    meta: {
-      total: totalReviews,
-      page: currentPage,
-      limit: take,
-      totalPages: Math.ceil(totalReviews / take),
-    },
+    meta: pageMeta(totalReviews, currentPage, take),
     statistics: {
       average_rating: averageRating._avg.rating
         ? Number(averageRating._avg.rating.toFixed(1))
@@ -467,12 +457,7 @@ export const getUserReviews = async (
 
   return {
     reviews,
-    meta: {
-      total: totalReviews,
-      page: currentPage,
-      limit: take,
-      totalPages: Math.ceil(totalReviews / take),
-    },
+    meta: pageMeta(totalReviews, currentPage, take),
   };
 };
 
@@ -613,11 +598,6 @@ export const getOwnerProductReviews = async (
 
   return {
     reviews,
-    meta: {
-      total: totalReviews,
-      page: currentPage,
-      limit: take,
-      totalPages: Math.ceil(totalReviews / take),
-    },
+    meta: pageMeta(totalReviews, currentPage, take),
   };
 };

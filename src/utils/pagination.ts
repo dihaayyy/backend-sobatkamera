@@ -18,3 +18,11 @@ export const getPagination = (
 
   return { currentPage, take, skip: (currentPage - 1) * take };
 };
+
+// Objek `meta` di respons list, pasangan dari getPagination
+export const pageMeta = (total: number, currentPage: number, take: number) => ({
+  total,
+  page: currentPage,
+  limit: take,
+  totalPages: Math.ceil(total / take),
+});

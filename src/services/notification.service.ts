@@ -5,7 +5,7 @@ import type {
   TransactionType,
 } from "@prisma/client";
 import prisma from "../config/prisma.js";
-import { getPagination } from "../utils/pagination.js";
+import { getPagination, pageMeta } from "../utils/pagination.js";
 import { NotFoundError } from "../errors/AppError.js";
 import { enqueueNotificationEmail } from "../queues/producers.js";
 
@@ -100,12 +100,7 @@ export const getUserNotifications = async (
   return {
     notifications,
     unread_count: unreadCount,
-    meta: {
-      total,
-      page: currentPage,
-      limit: take,
-      totalPages: Math.ceil(total / take),
-    },
+    meta: pageMeta(total, currentPage, take),
   };
 };
 
