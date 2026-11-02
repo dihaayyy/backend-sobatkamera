@@ -40,7 +40,7 @@ const cartProductSelect = {
       name: true,
       fullname: true,
 
-      store: { select: { nama_toko: true, kota: true, ...storeLocationSelect } }, // null untuk penjual lama yang belum mengaktifkan toko
+      store: { select: { nama_toko: true, slug: true, kota: true, ...storeLocationSelect } }, // null untuk penjual lama yang belum mengaktifkan toko
     },
   },
 } satisfies Prisma.ProductSelect;

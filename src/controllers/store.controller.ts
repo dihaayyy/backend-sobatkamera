@@ -3,10 +3,23 @@ import { createStoreSchema, updateStoreSchema } from "../models/store.model.js";
 import {
   activateStore,
   getMyStore,
+  getPublicStore,
   updateMyStore,
 } from "../services/store.service.js";
+import { parseBuyerLocation } from "../utils/geo.js";
 import { response } from "../utils/response.js";
 import { sendServiceError } from "../utils/serviceError.js";
+
+// GET /stores/:slug: profil toko publik
+export const getPublicStoreController = async (req: Request, res: Response) => {
+  try {
+    const store = await getPublicStore(String(req.params.slug), parseBuyerLocation(req.query));
+
+    return response.success(res, store, "Store retrieved successfully");
+  } catch (error) {
+    return sendServiceError(res, error, "Failed to get store");
+  }
+};
 
 // GET: Toko milik user yang login (null jika belum diaktifkan)
 export const getMyStoreController = async (req: Request, res: Response) => {

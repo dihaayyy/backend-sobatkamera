@@ -12,6 +12,7 @@ import wishlistRoutes from "./wishlist.routes.js";
 import meRoutes from "./me.routes.js";
 import userRoutes from "./user.routes.js";
 import geoRoutes from "./geo.routes.js";
+import storeRoutes from "./store.routes.js";
 
 
 const router = Router();
@@ -29,6 +30,7 @@ router.use("/wishlist", wishlistRoutes);
 router.use("/me", meRoutes);
 router.use("/users", userRoutes);
 router.use("/geo", geoRoutes);
+router.use("/stores", storeRoutes);
 
 
 export default router;

@@ -2,6 +2,7 @@ import { Prisma } from "@prisma/client";
 import prisma from "../config/prisma.js";
 import { ConflictError, ForbiddenError, NotFoundError } from "../errors/AppError.js";
 import type { CreateStoreInput, UpdateStoreInput } from "../models/store.model.js";
+import { rentalReach, type Coordinates } from "../utils/geo.js";
 import { invalidateProductCache } from "./productCache.service.js";
 
 // Data toko yang ikut ditampilkan bersama produk (katalog, detail, keranjang, chat)
@@ -66,7 +67,6 @@ export const activateStore = async (userId: string, data: CreateStoreInput) => {
     throw new ConflictError("Store is already activated");
   }
 
-  // Dua user bisa mendapat slug yang sama di saat bersamaan; ulangi dengan slug baru
   for (let attempt = 1; attempt <= MAX_SLUG_ATTEMPTS; attempt++) {
     try {
       return await prisma.store.create({
@@ -98,7 +98,6 @@ export const activateStore = async (userId: string, data: CreateStoreInput) => {
 };
 
 // Update the logged in user's store.
-// Slug sengaja tidak ikut berubah saat nama toko diganti, supaya link toko lama tetap jalan.
 export const updateMyStore = async (userId: string, data: UpdateStoreInput) => {
   const store = await getMyStore(userId);
   if (!store) {
@@ -129,6 +128,42 @@ export const updateMyStore = async (userId: string, data: UpdateStoreInput) => {
   }
 
   return updated;
+};
+
+export const getPublicStore = async (slug: string, buyer?: Coordinates) => {
+  const store = await prisma.store.findUnique({
+    where: { slug },
+    select: {
+      ...storeSummarySelect,
+      deskripsi: true,
+      activated_at: true,
+      is_active: true,
+      owner: { select: { user_id: true, name: true, fullname: true } },
+    },
+  });
+  if (!store || !store.is_active) {
+    throw new NotFoundError("Store not found");
+  }
+
+  const ofStore = { product: { owner_id: store.owner.user_id } };
+  const [productCount, ratings, completedRentals, completedSales] = await Promise.all([
+    prisma.product.count({ where: { owner_id: store.owner.user_id, status: "published" } }),
+    prisma.review.aggregate({ where: ofStore, _avg: { rating: true }, _count: true }),
+    prisma.rentalTransaction.count({ where: { ...ofStore, status: "completed" } }),
+    prisma.saleTransaction.count({ where: { ...ofStore, status: "completed" } }),
+  ]);
+
+  const { is_active: _isActive, ...publicStore } = store;
+  return {
+    ...publicStore,
+    ...rentalReach(store, buyer),
+    stats: {
+      products: productCount,
+      reviews: ratings._count,
+      rating: ratings._avg.rating === null ? null : Math.round(ratings._avg.rating * 10) / 10,
+      completed_orders: completedRentals + completedSales,
+    },
+  };
 };
 
 // Dipakai sebelum menambah produk: penjual wajib punya toko yang aktif
