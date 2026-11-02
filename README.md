@@ -52,8 +52,6 @@ Banyak pembeli bisa menekan "Sewa" untuk tanggal yang sama di detik yang sama. C
 - **Checkout keranjang**: produk dikunci dalam urutan `product_id` yang sama untuk semua request, supaya tidak terjadi deadlock.
 - **Edit produk**: optimistic locking dengan `expected_updated_at`. Form penjual yang sudah usang ditolak dengan 409, jadi tidak menimpa stok yang baru berubah karena ada pembelian.
 
-Semua skenario ini diuji dengan request paralel di [`tests/concurrency.test.ts`](tests/concurrency.test.ts).
-
 ### Alur pembayaran online (Xendit)
 
 1. Checkout membuat pesanan dan satu baris `Payment` (status `pending`) dalam **transaksi database yang sama**.
@@ -72,7 +70,7 @@ Pencatatan lunas bersifat idempoten: webhook dan pengecekan status yang datang b
 
 ```bash
 npm install                 # otomatis menjalankan prisma generate
-cp .env.example .env        # lalu isi DATABASE_URL, JWT_SECRET, dan email
+# buat file .env berisi DATABASE_URL, JWT_SECRET, dan konfigurasi email
 npx prisma migrate dev      # membuat tabel
 npm run seed                # membuat akun admin dari ADMIN_EMAIL/ADMIN_PASSWORD
 
@@ -82,7 +80,7 @@ npm run worker              # di terminal lain: email & job terjadwal
 
 Untuk upload foto produk, buat akun gratis di [cloudinary.com](https://cloudinary.com) lalu isi `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, dan `CLOUDINARY_API_SECRET`.
 
-Untuk email saat development, buat akun uji di [ethereal.email](https://ethereal.email/create) dan isi `EMAIL_USER`/`EMAIL_PASS`. Email tidak benar-benar terkirim, dan link preview-nya muncul di log worker. Penjelasan semua variabel ada di [`.env.example`](.env.example).
+Untuk email saat development, buat akun uji di [ethereal.email](https://ethereal.email/create) dan isi `EMAIL_USER`/`EMAIL_PASS`. Email tidak benar-benar terkirim, dan link preview-nya muncul di log worker.
 
 ## Scripts
 
@@ -94,7 +92,6 @@ Untuk email saat development, buat akun uji di [ethereal.email](https://ethereal
 | `npm run start:worker` | Jalankan worker hasil build |
 | `npm run typecheck` | Cek tipe TypeScript |
 | `npm run seed` | Buat atau perbarui akun admin |
-| `npm run test:concurrency` | Uji race condition (butuh PostgreSQL & Redis) |
 
 
 ## Endpoint
