@@ -1,0 +1,89 @@
+import { z } from "zod";
+import { buyerLocationSchema } from "./geo.model.js";
+import { paymentMethodSchema } from "./payment.model.js";
+
+// Schema for adding a product to the cart
+export const addToCartSchema = z
+  .object({
+    product_id: z.string().min(1, "Product ID is required"),
+    mode: z.enum(["sewa", "beli"], {
+      error: () => "Mode must be 'sewa' or 'beli'",
+    }),
+    rental_days: z
+      .number()
+      .int()
+      .min(1, "Rental days must be at least 1")
+      .max(90, "Rental days must be at most 90")
+      .optional(),
+  })
+  .refine((data) => data.mode === "beli" || data.rental_days !== undefined, {
+    message: "Rental days is required for rental items",
+    path: ["rental_days"],
+  });
+
+export const updateCartItemSchema = z
+  .object({
+    mode: z
+      .enum(["sewa", "beli"], {
+        error: () => "Mode must be 'sewa' or 'beli'",
+      })
+      .optional(),
+    rental_days: z
+      .number()
+      .int()
+      .min(1, "Rental days must be at least 1")
+      .max(90, "Rental days must be at most 90")
+      .optional(),
+  })
+  .refine((data) => data.mode !== undefined || data.rental_days !== undefined, {
+    message: "Mode or rental days is required",
+  });
+
+export const MAX_CHECKOUT_ITEMS = 20;
+
+export const checkoutCartSchema = z
+  .object({
+    items: z
+      .array(
+        z.object({
+          cart_item_id: z.string().min(1, "Cart item ID is required"),
+          tanggal_mulai: z
+            .string()
+            .regex(/^\d{4}-\d{2}-\d{2}$/, "Start date must be in YYYY-MM-DD format")
+            .refine((date) => {
+              const today = new Date();
+              today.setHours(0, 0, 0, 0);
+              return new Date(date) >= today;
+            }, "Start date must be today or in the future")
+            .optional(),
+          expected_price: z.number().nonnegative().optional(),
+        })
+      )
+      .min(1, "Select at least one item to checkout")
+      .max(MAX_CHECKOUT_ITEMS, `At most ${MAX_CHECKOUT_ITEMS} items per checkout`),
+    payment_method: paymentMethodSchema,
+    shipping_address: z
+      .string()
+      .min(10, "Shipping address must be at least 10 characters")
+      .optional(),
+    buyer_location: buyerLocationSchema.optional(),
+  })
+  .refine(
+    (data) => new Set(data.items.map((item) => item.cart_item_id)).size === data.items.length,
+    { message: "Each cart item can only be checked out once", path: ["items"] }
+  );
+
+// Schema for adding a product to the wishlist
+export const addToWishlistSchema = z.object({
+  product_id: z.string().min(1, "Product ID is required"),
+});
+
+// Schema for wishlist query parameters
+export const wishlistQuerySchema = z.object({
+  page: z.string().transform(Number).default(1),
+  limit: z.string().transform(Number).default(20),
+});
+
+export type AddToCartInput = z.infer<typeof addToCartSchema>;
+export type UpdateCartItemInput = z.infer<typeof updateCartItemSchema>;
+export type CheckoutCartInput = z.infer<typeof checkoutCartSchema>;

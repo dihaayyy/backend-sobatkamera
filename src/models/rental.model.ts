@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { buyerLocationSchema } from "./geo.model.js";
+import { lockedPaymentMethodSchema, paymentMethodSchema } from "./payment.model.js";
 
 // Schema for creating a rental transaction
 export const createRentalSchema = z
@@ -14,10 +16,10 @@ export const createRentalSchema = z
       return new Date(date) > new Date();
     }, "End date must be in the future"),
     deposit_amount: z
-      .number()
-      .positive("Deposit amount must be positive")
+      .undefined({ error: () => "Deposit is calculated by the server and cannot be set" })
       .optional(),
-    payment_method: z.string().min(1, "Payment method is required").optional(), // ✅ TAMBAHAN BARU
+    payment_method: paymentMethodSchema,
+    buyer_location: buyerLocationSchema.optional(),
   })
   .refine(
     (data) => {
@@ -31,7 +33,8 @@ export const createRentalSchema = z
     }
   );
 
-// Schema for updating rental transaction
+// Schema for updating rental transaction.
+// (PUT /:id/status, PUT /:id/deposit-status).
 export const updateRentalSchema = z.object({
   tanggal_mulai: z
     .string()
@@ -52,9 +55,7 @@ export const updateRentalSchema = z.object({
     .number()
     .positive("Deposit amount must be positive")
     .optional(),
-  payment_method: z.string().min(1, "Payment method is required").optional(), // ✅ TAMBAHAN BARU
-  status: z.enum(["pending", "confirmed", "completed", "cancelled"]).optional(),
-  deposit_status: z.enum(["pending", "paid", "refunded"]).optional(),
+  payment_method: lockedPaymentMethodSchema,
 });
 
 // Schema for rental query parameters
@@ -67,7 +68,18 @@ export const rentalQuerySchema = z.object({
   product_id: z.string().optional(),
   start_date: z.string().optional(),
   end_date: z.string().optional(),
-  payment_method: z.string().optional(), // ✅ TAMBAHAN BARU untuk filtering
+  payment_method: z.string().optional(),
+  fulfillment_status: z
+    .enum(["diproses", "siap_diambil", "diantar", "sampai"])
+    .optional(),
+});
+
+// Schema for updating fulfillment (pengiriman/pengambilan) status
+export const updateFulfillmentStatusSchema = z.object({
+  fulfillment_status: z.enum(["diproses", "siap_diambil", "diantar", "sampai"], {
+    error: () =>
+      "Fulfillment status must be 'diproses', 'siap_diambil', 'diantar', or 'sampai'",
+  }),
 });
 
 // Schema for updating deposit status

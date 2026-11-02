@@ -5,7 +5,13 @@ import {
   saleQuerySchema,
   updateSaleStatusSchema,
 } from "../models/sale.model.js";
+import { updateFulfillmentStatusSchema } from "../models/rental.model.js";
 import { response } from "../utils/response.js";
+import { validate } from "./validate.js";
+
+export const validateUpdateSaleFulfillmentStatus = validate(
+  updateFulfillmentStatusSchema
+);
 
 export const validateCreateSale = (
   req: Request,

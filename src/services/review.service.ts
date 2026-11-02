@@ -1,5 +1,11 @@
 import type { Prisma } from "@prisma/client";
 import prisma from "../config/prisma.js";
+import { getPagination, pageMeta } from "../utils/pagination.js";
+import { BadRequestError, NotFoundError } from "../errors/AppError.js";
+import { assertAccess, isSelfOrAdmin } from "../utils/access.js";
+import { invalidateProductCache } from "./productCache.service.js";
+import { createNotification } from "./notification.service.js";
+import { userSummarySelect } from "./selects.js";
 import type {
   CreateReviewInput,
   UpdateReviewInput,
@@ -15,95 +21,88 @@ export interface ReviewFilters {
   sort_by?: string;
 }
 
+// Ulasan + penulisnya + produk & pemilik produk
+const reviewDetailInclude = {
+  user: { select: userSummarySelect },
+  product: {
+    select: {
+      product_id: true,
+      nama_kamera: true,
+      owner: { select: userSummarySelect },
+    },
+  },
+} satisfies Prisma.ReviewInclude;
+
+// Produk yang diulas/menunggu ulasan, untuk halaman ulasan pembeli
+const reviewedProductSelect = {
+  product_id: true,
+  nama_kamera: true,
+  gambar: true,
+  owner: {
+    select: {
+      ...userSummarySelect,
+      store: { select: { nama_toko: true } },
+    },
+  },
+} satisfies Prisma.ProductSelect;
+
+const REVIEW_ORDER: Record<string, Prisma.ReviewOrderByWithRelationInput> = {
+  newest: { created_at: "desc" },
+  oldest: { created_at: "asc" },
+  highest_rating: { rating: "desc" },
+  lowest_rating: { rating: "asc" },
+};
+
+// Nilai sort_by yang tidak dikenal jatuh ke "newest".
+const reviewOrderBy = (sortBy = "newest") =>
+  Object.hasOwn(REVIEW_ORDER, sortBy) ? REVIEW_ORDER[sortBy] : REVIEW_ORDER.newest;
+
+const ratingFilter = ({
+  min_rating,
+  max_rating,
+}: ReviewFilters): Prisma.ReviewWhereInput => {
+  if (!min_rating && !max_rating) return {};
+
+  const rating: Prisma.IntFilter = {};
+  if (min_rating) rating.gte = Number(min_rating);
+  if (max_rating) rating.lte = Number(max_rating);
+  return { rating };
+};
+
+// Cek keberadaan ulasan sebelum diubah/dihapus
+const findReviewOrThrow = async (id: string) => {
+  const review = await prisma.review.findUnique({ where: { review_id: id } });
+
+  if (!review) {
+    throw new NotFoundError("Review not found");
+  }
+
+  return review;
+};
+
 // Get all reviews with filtering
 export const getAllReviews = async (filters: ReviewFilters = {}) => {
-  const {
-    page = 1,
-    limit = 10,
-    product_id,
-    user_id,
-    min_rating,
-    max_rating,
-    sort_by = "newest",
-  } = filters;
-
-  const skip = (Number(page) - 1) * Number(limit);
-  const where: Prisma.ReviewWhereInput = {};
-
-  // Filter by product
-  if (product_id) {
-    where.product_id = product_id;
-  }
-
-  // Filter by user
-  if (user_id) {
-    where.user_id = user_id;
-  }
-
-  // Filter by rating range
-  if (min_rating || max_rating) {
-    const rating: Prisma.IntFilter = {};
-    if (min_rating) rating.gte = Number(min_rating);
-    if (max_rating) rating.lte = Number(max_rating);
-    where.rating = rating;
-  }
-
-  // Determine sorting
-  let orderBy: Prisma.ReviewOrderByWithRelationInput = { created_at: "desc" }; // default newest
-  switch (sort_by) {
-    case "oldest":
-      orderBy = { created_at: "asc" };
-      break;
-    case "highest_rating":
-      orderBy = { rating: "desc" };
-      break;
-    case "lowest_rating":
-      orderBy = { rating: "asc" };
-      break;
-    default:
-      orderBy = { created_at: "desc" };
-  }
+  const { currentPage, take, skip } = getPagination(filters.page, filters.limit);
+  const where: Prisma.ReviewWhereInput = {
+    ...(filters.product_id && { product_id: filters.product_id }),
+    ...(filters.user_id && { user_id: filters.user_id }),
+    ...ratingFilter(filters),
+  };
 
   const [reviews, totalReviews] = await Promise.all([
     prisma.review.findMany({
       where,
-      include: {
-        user: {
-          select: {
-            user_id: true,
-            name: true,
-            fullname: true,
-          },
-        },
-        product: {
-          select: {
-            product_id: true,
-            nama_kamera: true,
-            owner: {
-              select: {
-                user_id: true,
-                name: true,
-                fullname: true,
-              },
-            },
-          },
-        },
-      },
-      orderBy,
+      include: reviewDetailInclude,
+      orderBy: reviewOrderBy(filters.sort_by),
       skip,
-      take: Number(limit),
+      take,
     }),
     prisma.review.count({ where }),
   ]);
 
   return {
     reviews,
-    meta: {
-      total: totalReviews,
-      page: Number(page),
-      limit: Number(limit),
-      totalPages: Math.ceil(totalReviews / Number(limit)),
-    },
+    meta: pageMeta(totalReviews, currentPage, take),
   };
 };
 
@@ -112,56 +111,19 @@ export const getProductReviews = async (
   productId: string,
   filters: ReviewFilters = {}
 ) => {
-  const {
-    page = 1,
-    limit = 10,
-    min_rating,
-    max_rating,
-    sort_by = "newest",
-  } = filters;
-
-  const skip = (Number(page) - 1) * Number(limit);
-  const where: Prisma.ReviewWhereInput = { product_id: productId };
-
-  // Filter by rating range
-  if (min_rating || max_rating) {
-    const rating: Prisma.IntFilter = {};
-    if (min_rating) rating.gte = Number(min_rating);
-    if (max_rating) rating.lte = Number(max_rating);
-    where.rating = rating;
-  }
-
-  // Determine sorting
-  let orderBy: Prisma.ReviewOrderByWithRelationInput = { created_at: "desc" };
-  switch (sort_by) {
-    case "oldest":
-      orderBy = { created_at: "asc" };
-      break;
-    case "highest_rating":
-      orderBy = { rating: "desc" };
-      break;
-    case "lowest_rating":
-      orderBy = { rating: "asc" };
-      break;
-    default:
-      orderBy = { created_at: "desc" };
-  }
+  const { currentPage, take, skip } = getPagination(filters.page, filters.limit);
+  const where: Prisma.ReviewWhereInput = {
+    product_id: productId,
+    ...ratingFilter(filters),
+  };
 
   const [reviews, totalReviews, averageRating] = await Promise.all([
     prisma.review.findMany({
       where,
-      include: {
-        user: {
-          select: {
-            user_id: true,
-            name: true,
-            fullname: true,
-          },
-        },
-      },
-      orderBy,
+      include: { user: { select: userSummarySelect } },
+      orderBy: reviewOrderBy(filters.sort_by),
       skip,
-      take: Number(limit),
+      take,
     }),
     prisma.review.count({ where }),
     prisma.review.aggregate({
@@ -173,12 +135,7 @@ export const getProductReviews = async (
 
   return {
     reviews,
-    meta: {
-      total: totalReviews,
-      page: Number(page),
-      limit: Number(limit),
-      totalPages: Math.ceil(totalReviews / Number(limit)),
-    },
+    meta: pageMeta(totalReviews, currentPage, take),
     statistics: {
       average_rating: averageRating._avg.rating
         ? Number(averageRating._avg.rating.toFixed(1))
@@ -192,32 +149,11 @@ export const getProductReviews = async (
 export const getReviewById = async (id: string) => {
   const review = await prisma.review.findUnique({
     where: { review_id: id },
-    include: {
-      user: {
-        select: {
-          user_id: true,
-          name: true,
-          fullname: true,
-        },
-      },
-      product: {
-        select: {
-          product_id: true,
-          nama_kamera: true,
-          owner: {
-            select: {
-              user_id: true,
-              name: true,
-              fullname: true,
-            },
-          },
-        },
-      },
-    },
+    include: reviewDetailInclude,
   });
 
   if (!review) {
-    throw new Error("Review not found");
+    throw new NotFoundError("Review not found");
   }
 
   return review;
@@ -231,16 +167,16 @@ export const createReview = async (
   // Check if product exists
   const product = await prisma.product.findUnique({
     where: { product_id: reviewData.product_id },
-    include: { owner: true },
+    select: { product_id: true, owner_id: true },
   });
 
   if (!product) {
-    throw new Error("Product not found");
+    throw new NotFoundError("Product not found");
   }
 
   // Check if user is trying to review their own product
   if (product.owner_id === userId) {
-    throw new Error("You cannot review your own product");
+    throw new BadRequestError("You cannot review your own product");
   }
 
   // Check if user has already reviewed this product
@@ -254,55 +190,49 @@ export const createReview = async (
   });
 
   if (existingReview) {
-    throw new Error("You have already reviewed this product");
+    throw new BadRequestError("You have already reviewed this product");
   }
 
-  // Check if user has purchased or rented this product (optional business rule)
-  const hasTransaction = await prisma.$queryRaw<unknown[]>`
-    SELECT 1 FROM "RentalTransaction" 
-    WHERE "user_id" = ${userId} AND "product_id" = ${reviewData.product_id} AND "status" = 'completed'
-    UNION
-    SELECT 1 FROM "SaleTransaction" 
-    WHERE "user_id" = ${userId} AND "product_id" = ${reviewData.product_id} AND "status" = 'completed'
-    LIMIT 1
-  `;
+  const completed = { user_id: userId, product_id: reviewData.product_id, status: "completed" as const };
+  const [rental, sale] = await Promise.all([
+    prisma.rentalTransaction.findFirst({ where: completed, select: { rental_transaction_id: true } }),
+    prisma.saleTransaction.findFirst({ where: completed, select: { sale_transaction_id: true } }),
+  ]);
 
-  if (!hasTransaction || hasTransaction.length === 0) {
-    throw new Error(
+  if (!rental && !sale) {
+    throw new BadRequestError(
       "You can only review products you have purchased or rented"
     );
   }
 
-  const review = await prisma.review.create({
-    data: {
-      product_id: reviewData.product_id,
-      user_id: userId,
-      rating: reviewData.rating,
-      comment: reviewData.comment || null,
-    },
-    include: {
-      user: {
-        select: {
-          user_id: true,
-          name: true,
-          fullname: true,
-        },
+  const review = await prisma.$transaction(async (tx) => {
+    const created = await tx.review.create({
+      data: {
+        product_id: reviewData.product_id,
+        user_id: userId,
+        rating: reviewData.rating,
+        comment: reviewData.comment || null,
       },
-      product: {
-        select: {
-          product_id: true,
-          nama_kamera: true,
-          owner: {
-            select: {
-              user_id: true,
-              name: true,
-              fullname: true,
-            },
-          },
-        },
+      include: reviewDetailInclude,
+    });
+
+    // Notifikasi untuk penjual
+    await createNotification(
+      {
+        user_id: product.owner_id,
+        product_id: product.product_id,
+        type: "review_received",
+        transaction_type: rental ? "sewa" : "beli",
+        rating: created.rating,
+        ...(created.comment && { note: created.comment.slice(0, 200) }),
       },
-    },
+      tx
+    );
+
+    return created;
   });
+
+  await invalidateProductCache(); // ulasan tampil di daftar & detail produk
 
   return review;
 };
@@ -314,47 +244,21 @@ export const updateReview = async (
   userId: string,
   userRole: string
 ) => {
-  // Check if review exists
-  const review = await prisma.review.findUnique({
-    where: { review_id: id },
-    include: { user: true, product: true },
-  });
-
-  if (!review) {
-    throw new Error("Review not found");
-  }
+  const review = await findReviewOrThrow(id);
 
   // Check authorization (only review owner or admin can update)
-  if (review.user_id !== userId && userRole !== "ADMIN") {
-    throw new Error("Unauthorized to update this review");
-  }
+  assertAccess(
+    isSelfOrAdmin({ userId, role: userRole }, review.user_id),
+    "Unauthorized to update this review"
+  );
 
   const updatedReview = await prisma.review.update({
     where: { review_id: id },
     data: reviewData,
-    include: {
-      user: {
-        select: {
-          user_id: true,
-          name: true,
-          fullname: true,
-        },
-      },
-      product: {
-        select: {
-          product_id: true,
-          nama_kamera: true,
-          owner: {
-            select: {
-              user_id: true,
-              name: true,
-              fullname: true,
-            },
-          },
-        },
-      },
-    },
+    include: reviewDetailInclude,
   });
+
+  await invalidateProductCache(); // ulasan tampil di daftar & detail produk
 
   return updatedReview;
 };
@@ -365,24 +269,19 @@ export const deleteReview = async (
   userId: string,
   userRole: string
 ) => {
-  // Check if review exists
-  const review = await prisma.review.findUnique({
-    where: { review_id: id },
-    include: { user: true, product: true },
-  });
-
-  if (!review) {
-    throw new Error("Review not found");
-  }
+  const review = await findReviewOrThrow(id);
 
   // Check authorization (only review owner or admin can delete)
-  if (review.user_id !== userId && userRole !== "ADMIN") {
-    throw new Error("Unauthorized to delete this review");
-  }
+  assertAccess(
+    isSelfOrAdmin({ userId, role: userRole }, review.user_id),
+    "Unauthorized to delete this review"
+  );
 
   await prisma.review.delete({
     where: { review_id: id },
   });
+
+  await invalidateProductCache(); // ulasan tampil di daftar & detail produk
 
   return true;
 };
@@ -392,60 +291,91 @@ export const getUserReviews = async (
   userId: string,
   filters: ReviewFilters = {}
 ) => {
-  const { page = 1, limit = 10, sort_by = "newest" } = filters;
-  const skip = (Number(page) - 1) * Number(limit);
+  const { currentPage, take, skip } = getPagination(filters.page, filters.limit);
   const where: Prisma.ReviewWhereInput = { user_id: userId };
-
-  // Determine sorting
-  let orderBy: Prisma.ReviewOrderByWithRelationInput = { created_at: "desc" };
-  switch (sort_by) {
-    case "oldest":
-      orderBy = { created_at: "asc" };
-      break;
-    case "highest_rating":
-      orderBy = { rating: "desc" };
-      break;
-    case "lowest_rating":
-      orderBy = { rating: "asc" };
-      break;
-    default:
-      orderBy = { created_at: "desc" };
-  }
 
   const [reviews, totalReviews] = await Promise.all([
     prisma.review.findMany({
       where,
-      include: {
-        product: {
-          select: {
-            product_id: true,
-            nama_kamera: true,
-            owner: {
-              select: {
-                user_id: true,
-                name: true,
-                fullname: true,
-              },
-            },
-          },
-        },
-      },
-      orderBy,
+      include: { product: { select: reviewedProductSelect } },
+      orderBy: reviewOrderBy(filters.sort_by),
       skip,
-      take: Number(limit),
+      take,
     }),
     prisma.review.count({ where }),
   ]);
 
   return {
     reviews,
-    meta: {
-      total: totalReviews,
-      page: Number(page),
-      limit: Number(limit),
-      totalPages: Math.ceil(totalReviews / Number(limit)),
+    meta: pageMeta(totalReviews, currentPage, take),
+  };
+};
+
+// Get completed rentals/purchases whose product the user has not reviewed yet
+export const getPendingReviews = async (userId: string) => {
+  const where = {
+    user_id: userId,
+    status: "completed" as const,
+    product: {
+      owner_id: { not: userId },
+      reviews: { none: { user_id: userId } },
     },
   };
+
+  const [rentals, sales] = await Promise.all([
+    prisma.rentalTransaction.findMany({
+      where,
+      select: {
+        rental_transaction_id: true,
+        created_at: true,
+        product: { select: reviewedProductSelect },
+      },
+      orderBy: { created_at: "desc" },
+    }),
+    prisma.saleTransaction.findMany({
+      where,
+      select: {
+        sale_transaction_id: true,
+        created_at: true,
+        product: { select: reviewedProductSelect },
+      },
+      orderBy: { created_at: "desc" },
+    }),
+  ]);
+
+  // Satu review per produk, jadi ambil transaksi terbaru untuk tiap produk
+  const pending = new Map<
+    string,
+    {
+      product: (typeof rentals)[number]["product"];
+      transaction_type: "sewa" | "beli";
+      transaction_id: string;
+      transaction_date: Date;
+    }
+  >();
+
+  const candidates = [
+    ...rentals.map((rental) => ({
+      product: rental.product,
+      transaction_type: "sewa" as const,
+      transaction_id: rental.rental_transaction_id,
+      transaction_date: rental.created_at,
+    })),
+    ...sales.map((sale) => ({
+      product: sale.product,
+      transaction_type: "beli" as const,
+      transaction_id: sale.sale_transaction_id,
+      transaction_date: sale.created_at,
+    })),
+  ].sort((a, b) => b.transaction_date.getTime() - a.transaction_date.getTime());
+
+  for (const candidate of candidates) {
+    if (!pending.has(candidate.product.product_id)) {
+      pending.set(candidate.product.product_id, candidate);
+    }
+  }
+
+  return [...pending.values()];
 };
 
 // Get reviews for products owned by user
@@ -453,63 +383,25 @@ export const getOwnerProductReviews = async (
   ownerId: string,
   filters: ReviewFilters = {}
 ) => {
-  const { page = 1, limit = 10, sort_by = "newest" } = filters;
-  const skip = (Number(page) - 1) * Number(limit);
-
-  const where: Prisma.ReviewWhereInput = {
-    product: {
-      owner_id: ownerId,
-    },
-  };
-
-  // Determine sorting
-  let orderBy: Prisma.ReviewOrderByWithRelationInput = { created_at: "desc" };
-  switch (sort_by) {
-    case "oldest":
-      orderBy = { created_at: "asc" };
-      break;
-    case "highest_rating":
-      orderBy = { rating: "desc" };
-      break;
-    case "lowest_rating":
-      orderBy = { rating: "asc" };
-      break;
-    default:
-      orderBy = { created_at: "desc" };
-  }
+  const { currentPage, take, skip } = getPagination(filters.page, filters.limit);
+  const where: Prisma.ReviewWhereInput = { product: { owner_id: ownerId } };
 
   const [reviews, totalReviews] = await Promise.all([
     prisma.review.findMany({
       where,
       include: {
-        user: {
-          select: {
-            user_id: true,
-            name: true,
-            fullname: true,
-          },
-        },
-        product: {
-          select: {
-            product_id: true,
-            nama_kamera: true,
-          },
-        },
+        user: { select: userSummarySelect },
+        product: { select: { product_id: true, nama_kamera: true } },
       },
-      orderBy,
+      orderBy: reviewOrderBy(filters.sort_by),
       skip,
-      take: Number(limit),
+      take,
     }),
     prisma.review.count({ where }),
   ]);
 
   return {
     reviews,
-    meta: {
-      total: totalReviews,
-      page: Number(page),
-      limit: Number(limit),
-      totalPages: Math.ceil(totalReviews / Number(limit)),
-    },
+    meta: pageMeta(totalReviews, currentPage, take),
   };
 };

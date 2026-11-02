@@ -8,12 +8,15 @@ import {
   getUserSalesController,
   getOwnerSalesController,
   updateSaleStatusController,
+  updateSaleFulfillmentStatusController,
+  markSaleAsPaidController,
 } from "../controllers/sale.controller.js";
 import {
   validateCreateSale,
   validateUpdateSale,
   validateSaleQuery,
   validateUpdateSaleStatus,
+  validateUpdateSaleFulfillmentStatus,
 } from "../middlewares/sale.js";
 import { authenticateToken, isAdmin } from "../middlewares/jwtAuth.js";
 
@@ -34,6 +37,13 @@ router.put(
   validateUpdateSaleStatus,
   updateSaleStatusController
 );
+router.put(
+  "/:id/fulfillment-status",
+  authenticateToken,
+  validateUpdateSaleFulfillmentStatus,
+  updateSaleFulfillmentStatusController
+);
+router.put("/:id/payment", authenticateToken, markSaleAsPaidController);
 
 // Admin only routes
 router.get(

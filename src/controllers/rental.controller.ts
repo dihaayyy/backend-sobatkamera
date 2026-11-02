@@ -10,9 +10,24 @@ import {
   getOwnerRentals,
   updateRentalStatus,
   updateDepositStatus,
+  updateRentalFulfillmentStatus,
+  markRentalAsPaid,
 } from "../services/rental.service.js";
 import { response } from "../utils/response.js";
+import { sendServiceError } from "../utils/serviceError.js";
 import type { UpdateRentalInput } from "../models/rental.model.js";
+import {
+  assertAccess,
+  canAccessTransaction,
+  canManageTransaction,
+  type Actor,
+} from "../utils/access.js";
+
+// Hanya pemilik produk atau admin yang boleh memproses sewa (404 kalau tidak ada)
+const assertCanManageRental = async (id: string, actor: Actor, message: string) => {
+  const rental = await getRentalById(id);
+  assertAccess(canManageTransaction(actor, rental), message);
+};
 
 // GET: Get all rental transactions with filtering and pagination (Admin only)
 export const getAllRentalsController = async (req: Request, res: Response) => {
@@ -28,6 +43,7 @@ export const getAllRentalsController = async (req: Request, res: Response) => {
       start_date: query.start_date,
       end_date: query.end_date,
       payment_method: query.payment_method,
+      fulfillment_status: query.fulfillment_status,
     };
 
     const result = await getAllRentals(filters);
@@ -38,13 +54,7 @@ export const getAllRentalsController = async (req: Request, res: Response) => {
       "Rental transactions retrieved successfully"
     );
   } catch (error) {
-    console.error("Error getting rental transactions:", error);
-    return response.error(
-      res,
-      "Failed to get rental transactions",
-      500,
-      error.message
-    );
+    return sendServiceError(res, error, "Failed to get rental transactions");
   }
 };
 
@@ -52,19 +62,14 @@ export const getAllRentalsController = async (req: Request, res: Response) => {
 export const getRentalByIdController = async (req: Request<{ id: string }>, res: Response) => {
   try {
     const { id } = req.params;
-    const userId = req.user!.userId;
-    const userRole = req.user!.role;
 
     const rental = await getRentalById(id);
 
-    // Check authorization (renter, product owner, or admin can view)
-    const isRenter = rental.user_id === userId;
-    const isProductOwner = rental.product.owner_id === userId;
-    const isAdmin = userRole === "ADMIN";
-
-    if (!isRenter && !isProductOwner && !isAdmin) {
-      return response.error(res, "Unauthorized to view this rental", 403);
-    }
+    // Renter, product owner, or admin can view
+    assertAccess(
+      canAccessTransaction(req.user!, rental),
+      "Unauthorized to view this rental"
+    );
 
     return response.success(
       res,
@@ -72,38 +77,25 @@ export const getRentalByIdController = async (req: Request<{ id: string }>, res:
       "Rental transaction retrieved successfully"
     );
   } catch (error) {
-    if (error.message === "Rental transaction not found") {
-      return response.error(res, error.message, 404);
-    }
-    console.error("Error getting rental transaction:", error);
-    return response.error(
-      res,
-      "Failed to get rental transaction",
-      500,
-      error.message
-    );
+    return sendServiceError(res, error, "Failed to get rental transaction");
   }
 };
 
 // POST: Create new rental transaction
 export const createRentalController = async (req: Request, res: Response) => {
   try {
-    const {
-      product_id,
-      tanggal_mulai,
-      tanggal_selesai,
-      deposit_amount,
-      payment_method,
-    } = req.body;
+    const { product_id, tanggal_mulai, tanggal_selesai, payment_method, buyer_location } =
+      req.body;
 
     const userId = req.user!.userId;
 
+    // Deposit tidak diambil dari body: selalu dihitung server
     const rentalData = {
       product_id,
       tanggal_mulai,
       tanggal_selesai,
-      deposit_amount: deposit_amount ? parseFloat(deposit_amount) : undefined,
       payment_method,
+      buyer_location,
     };
 
     const rental = await createRental(rentalData, userId);
@@ -115,24 +107,7 @@ export const createRentalController = async (req: Request, res: Response) => {
       201
     );
   } catch (error) {
-    if (error.message === "Product not found") {
-      return response.error(res, error.message, 404);
-    }
-    if (
-      error.message === "Product is not available for rental" ||
-      error.message === "Product is out of stock for rental" ||
-      error.message === "You cannot rent your own product" ||
-      error.message === "Product is already booked for the selected dates"
-    ) {
-      return response.error(res, error.message, 400);
-    }
-    console.error("Error creating rental transaction:", error);
-    return response.error(
-      res,
-      "Failed to create rental transaction",
-      500,
-      error.message
-    );
+    return sendServiceError(res, error, "Failed to create rental transaction");
   }
 };
 
@@ -149,8 +124,6 @@ export const updateRentalController = async (req: Request<{ id: string }>, res: 
       "tanggal_mulai",
       "tanggal_selesai",
       "deposit_amount",
-      "status",
-      "deposit_status",
       "payment_method",
     ] as const;
 
@@ -172,22 +145,7 @@ export const updateRentalController = async (req: Request<{ id: string }>, res: 
       "Rental transaction updated successfully"
     );
   } catch (error) {
-    if (error.message === "Rental transaction not found") {
-      return response.error(res, error.message, 404);
-    }
-    if (
-      error.message === "Unauthorized to update this rental" ||
-      error.message === "Cannot update completed or cancelled rental"
-    ) {
-      return response.error(res, error.message, 403);
-    }
-    console.error("Error updating rental transaction:", error);
-    return response.error(
-      res,
-      "Failed to update rental transaction",
-      500,
-      error.message
-    );
+    return sendServiceError(res, error, "Failed to update rental transaction");
   }
 };
 
@@ -206,22 +164,7 @@ export const cancelRentalController = async (req: Request<{ id: string }>, res: 
       "Rental transaction cancelled successfully"
     );
   } catch (error) {
-    if (error.message === "Rental transaction not found") {
-      return response.error(res, error.message, 404);
-    }
-    if (
-      error.message === "Unauthorized to cancel this rental" ||
-      error.message === "Rental is already completed or cancelled"
-    ) {
-      return response.error(res, error.message, 403);
-    }
-    console.error("Error cancelling rental transaction:", error);
-    return response.error(
-      res,
-      "Failed to cancel rental transaction",
-      500,
-      error.message
-    );
+    return sendServiceError(res, error, "Failed to cancel rental transaction");
   }
 };
 
@@ -235,6 +178,7 @@ export const getUserRentalsController = async (req: Request, res: Response) => {
       limit: query.limit || 10,
       status: query.status,
       deposit_status: query.deposit_status,
+      fulfillment_status: query.fulfillment_status,
     };
 
     const result = await getUserRentals(userId, filters);
@@ -245,13 +189,7 @@ export const getUserRentalsController = async (req: Request, res: Response) => {
       "User rental history retrieved successfully"
     );
   } catch (error) {
-    console.error("Error getting user rental history:", error);
-    return response.error(
-      res,
-      "Failed to get user rental history",
-      500,
-      error.message
-    );
+    return sendServiceError(res, error, "Failed to get user rental history");
   }
 };
 
@@ -265,6 +203,7 @@ export const getOwnerRentalsController = async (req: Request, res: Response) => 
       limit: query.limit || 10,
       status: query.status,
       deposit_status: query.deposit_status,
+      fulfillment_status: query.fulfillment_status,
     };
 
     const result = await getOwnerRentals(ownerId, filters);
@@ -275,13 +214,7 @@ export const getOwnerRentalsController = async (req: Request, res: Response) => 
       "Owner rental transactions retrieved successfully"
     );
   } catch (error) {
-    console.error("Error getting owner rental transactions:", error);
-    return response.error(
-      res,
-      "Failed to get owner rental transactions",
-      500,
-      error.message
-    );
+    return sendServiceError(res, error, "Failed to get owner rental transactions");
   }
 };
 
@@ -290,17 +223,8 @@ export const updateRentalStatusController = async (req: Request<{ id: string }>,
   try {
     const { id } = req.params;
     const { status } = req.body;
-    const userId = req.user!.userId;
-    const userRole = req.user!.role;
 
-    // Check if user is admin or product owner
-    const rental = await getRentalById(id);
-    const isProductOwner = rental.product.owner_id === userId;
-    const isAdmin = userRole === "ADMIN";
-
-    if (!isProductOwner && !isAdmin) {
-      return response.error(res, "Unauthorized to update rental status", 403);
-    }
+    await assertCanManageRental(id, req.user!, "Unauthorized to update rental status");
 
     const updatedRental = await updateRentalStatus(id, status);
 
@@ -310,16 +234,42 @@ export const updateRentalStatusController = async (req: Request<{ id: string }>,
       "Rental status updated successfully"
     );
   } catch (error) {
-    if (error.message === "Rental transaction not found") {
-      return response.error(res, error.message, 404);
-    }
-    console.error("Error updating rental status:", error);
-    return response.error(
+    return sendServiceError(res, error, "Failed to update rental status");
+  }
+};
+
+// PUT: Update fulfillment status (Admin/Owner only)
+export const updateRentalFulfillmentStatusController = async (req: Request<{ id: string }>, res: Response) => {
+  try {
+    const { id } = req.params;
+    const { fulfillment_status } = req.body;
+
+    await assertCanManageRental(id, req.user!, "Unauthorized to update fulfillment status");
+
+    const updatedRental = await updateRentalFulfillmentStatus(id, fulfillment_status);
+
+    return response.success(
       res,
-      "Failed to update rental status",
-      500,
-      error.message
+      updatedRental,
+      "Fulfillment status updated successfully"
     );
+  } catch (error) {
+    return sendServiceError(res, error, "Failed to update fulfillment status");
+  }
+};
+
+// PUT: Mark rental as paid (Admin/Owner only)
+export const markRentalAsPaidController = async (req: Request<{ id: string }>, res: Response) => {
+  try {
+    const { id } = req.params;
+
+    await assertCanManageRental(id, req.user!, "Unauthorized to confirm payment");
+
+    const updatedRental = await markRentalAsPaid(id);
+
+    return response.success(res, updatedRental, "Payment confirmed successfully");
+  } catch (error) {
+    return sendServiceError(res, error, "Failed to confirm payment");
   }
 };
 
@@ -328,17 +278,8 @@ export const updateDepositStatusController = async (req: Request<{ id: string }>
   try {
     const { id } = req.params;
     const { deposit_status } = req.body;
-    const userId = req.user!.userId;
-    const userRole = req.user!.role;
 
-    // Check if user is admin or product owner
-    const rental = await getRentalById(id);
-    const isProductOwner = rental.product.owner_id === userId;
-    const isAdmin = userRole === "ADMIN";
-
-    if (!isProductOwner && !isAdmin) {
-      return response.error(res, "Unauthorized to update deposit status", 403);
-    }
+    await assertCanManageRental(id, req.user!, "Unauthorized to update deposit status");
 
     const updatedRental = await updateDepositStatus(id, deposit_status);
 
@@ -348,15 +289,6 @@ export const updateDepositStatusController = async (req: Request<{ id: string }>
       "Deposit status updated successfully"
     );
   } catch (error) {
-    if (error.message === "Rental transaction not found") {
-      return response.error(res, error.message, 404);
-    }
-    console.error("Error updating deposit status:", error);
-    return response.error(
-      res,
-      "Failed to update deposit status",
-      500,
-      error.message
-    );
+    return sendServiceError(res, error, "Failed to update deposit status");
   }
 };

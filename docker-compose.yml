@@ -1,0 +1,15 @@
+# Redis untuk development bagi yang tidak memakai Memurai.
+# Jalankan: docker compose up -d
+# Jangan jalankan bersamaan dengan Memurai karena sama-sama memakai port 6379.
+services:
+  redis:
+    image: redis:7.4-alpine
+    ports:
+      - "6379:6379"
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis-data:/data
+    restart: unless-stopped
+
+volumes:
+  redis-data:

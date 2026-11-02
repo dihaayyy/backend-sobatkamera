@@ -15,33 +15,57 @@ model User {
   password              String 
   role                  Role          @default(USER)
   is_verified           Boolean       @default(false)
-  created_at            DateTime      @default(now()) 
+  created_at            DateTime      @default(now())
+  store                 Store? 
 
   products              Product[]
   rentalTransactions    RentalTransaction[]
   saleTransactions      SaleTransaction[]
   reviews               Review[]
+  notifications         Notification[]
+  cartItems             CartItem[]
+  wishlistItems         WishlistItem[]
+  complaints            Complaint[]
+  buyerConversations    Conversation[]      @relation("ConversationBuyer")
+  sellerConversations   Conversation[]      @relation("ConversationSeller")
+  messages              Message[]
+  payments              Payment[]
 }
 
-model OTP {
-  id         String   @id @default(cuid())
-  email      String
-  code       String
-  expires_at DateTime
-  created_at DateTime @default(now())
+model Payment {
+  payment_id            String          @id @default(cuid())   
+  xendit_invoice_id     String?         @unique
+  invoice_url           String?         
+  amount                Decimal
+  status                PaymentStatus   @default(pending)
+  expires_at            DateTime        // = tenggat bayar pesanan-pesanannya
+  paid_at               DateTime?
+  payment_channel       String?         // mis. BCA, OVO, QRIS
+  created_at            DateTime        @default(now())
+  updated_at            DateTime        @updatedAt
 
-  @@index([email])
+  user                  User            @relation(fields: [user_id], references: [user_id], onDelete: Cascade)
+  user_id               String
+
+  rentalTransactions    RentalTransaction[]
+  saleTransactions      SaleTransaction[]
+
+  @@index([user_id, created_at])
 }
+
 
 model Product {
   product_id            String                      @id @default(cuid())
   nama_kamera           String
   deskripsi             String?
+  kategori              String?
+  gambar                String?     // URL gambar produk
   stok_sewa             Int
   stok_jual             Int
   harga_sewa_per_hari   Decimal?
   harga_jual            Decimal?
   status                ProductVerificationStatus   @default(pending_verification)
+  rejection_reason      String?
   created_at            DateTime                    @default(now())
   updated_at            DateTime                    @updatedAt
 
@@ -53,6 +77,11 @@ model Product {
   rentalTransactions    RentalTransaction[]
   saleTransactions      SaleTransaction[]
   reviews               Review[]
+  notifications         Notification[]
+  cartItems             CartItem[]
+  wishlistItems         WishlistItem[]
+  complaints            Complaint[]
+  conversations         Conversation[]
 }
 
 model RentalTransaction {
@@ -63,8 +92,14 @@ model RentalTransaction {
   deposit_amount        Decimal?
   deposit_status        DepositStatus       @default(pending)
   payment_method        String?
+  payment_deadline      DateTime?           // null untuk bayar di tempat
+  paid_at               DateTime?
   status                TransactionStatus   @default(pending)
+  fulfillment_status    FulfillmentStatus   @default(diproses)
   created_at            DateTime            @default(now())
+
+  notifications         Notification[]
+  complaints            Complaint[]
 
   // Relasi: Transaksi milik satu User (penyewa)
   user    User    @relation(fields: [user_id], references: [user_id])
@@ -72,7 +107,16 @@ model RentalTransaction {
 
   // Relasi: Transaksi ini untuk satu Product
   product    Product   @relation(fields: [product_id], references: [product_id])
-  product_id String    @map("product_id") 
+  product_id String    @map("product_id")
+
+  // Tagihan online - null untuk bayar di tempat
+  payment    Payment?  @relation(fields: [payment_id], references: [payment_id], onDelete: SetNull)
+  payment_id String?
+
+  @@index([user_id, created_at])
+  @@index([product_id, status])
+  @@index([status, payment_deadline])
+  @@index([payment_id])
 }
 
 model SaleTransaction {
@@ -80,17 +124,31 @@ model SaleTransaction {
   total_harga           Decimal 
   payment_method        String?
   shipping_address      String?
+  payment_deadline      DateTime?           // null untuk bayar di tempat
+  paid_at               DateTime?
   status                TransactionStatus   @default(pending)
+  fulfillment_status    FulfillmentStatus   @default(diproses)
   created_at            DateTime            @default(now())
 
-  
+  notifications         Notification[]
+  complaints            Complaint[]
+
   // Relasi: Transaksi milik satu User (pembeli)
   user    User    @relation(fields: [user_id], references: [user_id])
   user_id String  @map("user_id")
 
   // Relasi: Transaksi ini untuk satu Product
   product    Product   @relation(fields: [product_id], references: [product_id])
-  product_id String    @map("product_id") 
+  product_id String    @map("product_id")
+
+  // Tagihan online - null untuk bayar di tempat
+  payment    Payment?  @relation(fields: [payment_id], references: [payment_id], onDelete: SetNull)
+  payment_id String?
+
+  @@index([user_id, created_at])
+  @@index([product_id, status])
+  @@index([status, payment_deadline])
+  @@index([payment_id])
 }
 
 model Review {
@@ -108,6 +166,147 @@ model Review {
   @@unique([user_id, product_id]) // User hanya bisa review satu produk sekali
 }
 
+model Notification {
+  notification_id       String              @id @default(cuid())
+  type                  NotificationType
+  transaction_type      TransactionType?    // null untuk notifikasi produk (verifikasi)
+  order_status         FulfillmentStatus?  // untuk type "order"
+  deadline              DateTime?           // untuk type tenggat
+  amount                Decimal?            // untuk tenggat pembayaran
+  rating                Int?                // untuk type "review_received"
+  note                  String?             // ringkasan, mis. masalah pada "complaint_received"
+  is_read               Boolean             @default(false)
+  created_at            DateTime            @default(now())
+
+  // Penerima notifikasi
+  user                  User                @relation(fields: [user_id], references: [user_id], onDelete: Cascade)
+  user_id               String
+
+  product               Product             @relation(fields: [product_id], references: [product_id], onDelete: Cascade)
+  product_id            String
+
+  rentalTransaction     RentalTransaction?  @relation(fields: [rental_transaction_id], references: [rental_transaction_id], onDelete: Cascade)
+  rental_transaction_id String?
+
+  saleTransaction       SaleTransaction?    @relation(fields: [sale_transaction_id], references: [sale_transaction_id], onDelete: Cascade)
+  sale_transaction_id   String?
+
+  @@index([user_id, is_read])
+}
+
+// Satu percakapan per pasangan pembeli/penyewa dan penjual (pemilik produk)
+model Conversation {
+  conversation_id       String      @id @default(cuid())
+  last_message_at       DateTime    @default(now())
+  created_at            DateTime    @default(now())
+
+  buyer                 User        @relation("ConversationBuyer", fields: [buyer_id], references: [user_id], onDelete: Cascade)
+  buyer_id              String
+
+  seller                User        @relation("ConversationSeller", fields: [seller_id], references: [user_id], onDelete: Cascade)
+  seller_id             String
+
+  // Produk yang terakhir dibicarakan (opsional)
+  product               Product?    @relation(fields: [product_id], references: [product_id], onDelete: SetNull)
+  product_id            String?
+
+  messages              Message[]
+
+  @@unique([buyer_id, seller_id])
+}
+
+model Message {
+  message_id            String        @id @default(cuid())
+  content               String
+  is_read               Boolean       @default(false)
+  created_at            DateTime      @default(now())
+
+  conversation          Conversation  @relation(fields: [conversation_id], references: [conversation_id], onDelete: Cascade)
+  conversation_id       String
+
+  sender                User          @relation(fields: [sender_id], references: [user_id], onDelete: Cascade)
+  sender_id             String
+
+  @@index([conversation_id, created_at])
+}
+
+model Complaint {
+  complaint_id          String              @id @default(cuid())
+  issue                 String
+  description           String?
+  status                ComplaintStatus     @default(menunggu)
+  response              String?             // tanggapan penjual/admin
+  has_unread_update     Boolean             @default(false) // true jika penjual/admin memperbarui dan user belum membuka
+  created_at            DateTime            @default(now())
+  updated_at            DateTime            @updatedAt
+
+  // Pelapor (penyewa/pembeli)
+  user                  User                @relation(fields: [user_id], references: [user_id])
+  user_id               String
+
+  product               Product             @relation(fields: [product_id], references: [product_id])
+  product_id            String
+
+  // Cascade karena pembatalan sale menghapus transaksinya (hard delete)
+  rentalTransaction     RentalTransaction?  @relation(fields: [rental_transaction_id], references: [rental_transaction_id], onDelete: Cascade)
+  rental_transaction_id String?
+
+  saleTransaction       SaleTransaction?    @relation(fields: [sale_transaction_id], references: [sale_transaction_id], onDelete: Cascade)
+  sale_transaction_id   String?
+}
+
+model CartItem {
+  cart_item_id          String           @id @default(cuid())
+  mode                  TransactionType
+  rental_days           Int?             // khusus sewa
+  price_at_add          Decimal?
+  created_at            DateTime         @default(now())
+  updated_at            DateTime         @updatedAt
+
+  user                  User             @relation(fields: [user_id], references: [user_id], onDelete: Cascade)
+  user_id               String
+
+  product               Product          @relation(fields: [product_id], references: [product_id], onDelete: Cascade)
+  product_id            String
+
+  @@unique([user_id, product_id, mode])
+}
+
+model WishlistItem {
+  wishlist_item_id      String     @id @default(cuid())
+  created_at            DateTime   @default(now())
+
+  user                  User       @relation(fields: [user_id], references: [user_id], onDelete: Cascade)
+  user_id               String
+
+  product               Product    @relation(fields: [product_id], references: [product_id], onDelete: Cascade)
+  product_id            String
+
+  @@unique([user_id, product_id])
+}
+
+model Store {
+  store_id      String    @id @default(cuid())
+  nama_toko     String
+  slug          String    @unique          // untuk URL toko publik nanti: /toko/lensa-jaya
+  // Lokasi toko juga menjadi lokasi semua produknya.
+  // provinsi & koordinat null untuk toko lama yang belum melengkapi lokasi.
+  provinsi        String?
+  kota            String                   // nama resmi, mis. "Kota Bandung" (lihat src/data/wilayah.ts)
+  latitude        Float?
+  longitude       Float?
+  radius_sewa_km  Int       @default(25)   // pembeli di luar radius ini tidak bisa menyewa
+  alamat        String?                    // alamat pengambilan barang ("siap diambil di toko")
+  deskripsi     String?
+  no_whatsapp   String?
+  is_active     Boolean   @default(true)   // admin bisa menonaktifkan toko bermasalah
+  activated_at  DateTime  @default(now())
+  updated_at    DateTime  @updatedAt
+
+  owner         User      @relation(fields: [owner_id], references: [user_id], onDelete: Cascade)
+  owner_id      String    @unique          // 1 user = 1 toko
+}
+
 enum Role {
   USER 
   ADMIN
@@ -116,6 +315,7 @@ enum Role {
 enum ProductVerificationStatus {
   pending_verification
   published
+  rejected
 }
 
 enum DepositStatus {
@@ -129,4 +329,41 @@ enum TransactionStatus {
   confirmed
   completed
   cancelled
+}
+
+enum PaymentStatus {
+  pending   // menunggu dibayar di halaman Xendit
+  paid
+  expired   // lewat tenggat, atau dibatalkan karena salah satu pesanannya batal
+}
+
+// Status pengiriman/pengambilan barang (terpisah dari status transaksi)
+enum FulfillmentStatus {
+  diproses
+  siap_diambil
+  diantar
+  sampai
+}
+
+enum TransactionType {
+  sewa
+  beli
+}
+
+enum NotificationType {
+  order
+  rental_deadline
+  payment_deadline
+  payment_expired   // pesanan dibatalkan otomatis karena lewat tenggat pembayaran
+  deposit_refunded  // toko sudah mengembalikan deposit sewa
+  review_received   // untuk penjual: produknya diulas
+  complaint_received // untuk penjual: ada komplain atas pesanan produknya
+  product_published  // untuk penjual: produknya lolos verifikasi admin
+  product_rejected   // untuk penjual: produknya ditolak admin (alasan di "note")
+}
+
+enum ComplaintStatus {
+  menunggu
+  diproses
+  selesai
 }

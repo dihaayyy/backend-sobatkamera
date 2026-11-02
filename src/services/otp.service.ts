@@ -1,60 +1,116 @@
-import prisma from "../config/prisma.js";
-import { sendOTPEmail } from "../config/mailer.js";
+import { createHash, randomInt, timingSafeEqual } from "node:crypto";
+import { isRedisReady, redis } from "../config/redis.js";
+import { enqueueOtpEmail } from "../queues/producers.js";
+import {
+  ServiceUnavailableError,
+  TooManyRequestsError,
+} from "../errors/AppError.js";
 
-// Generate random 6-digit-OTP
-const generateOTP = () => {
-  return Math.floor(100000 + Math.random() * 900000).toString();
+// OTP disimpan di Redis (bukan database) supaya otomatis kedaluwarsa
+// dan jumlah percobaannya bisa dihitung secara atomik.
+export const OTP_TTL_SECONDS = 10 * 60; // sama dengan teks di email
+export const OTP_MAX_ATTEMPTS = 5;
+export const OTP_RESEND_COOLDOWN_SECONDS = 60;
+
+export type OtpPurpose = "verify" | "reset";
+
+const normalizeEmail = (email: string) => email.trim().toLowerCase();
+const keyPrefix = (purpose: OtpPurpose) => (purpose === "verify" ? "otp" : "otp:reset");
+const codeKey = (email: string, purpose: OtpPurpose) =>
+  `${keyPrefix(purpose)}:code:${normalizeEmail(email)}`;
+const cooldownKey = (email: string, purpose: OtpPurpose) =>
+  `${keyPrefix(purpose)}:cooldown:${normalizeEmail(email)}`;
+
+const hashOtp = (email: string, otp: string) =>
+  createHash("sha256").update(`${normalizeEmail(email)}:${otp}`).digest("hex");
+
+const generateOTP = () => randomInt(0, 1_000_000).toString().padStart(6, "0");
+
+const requireRedis = () => {
+  if (!redis || !isRedisReady()) {
+    throw new ServiceUnavailableError(
+      "OTP service is temporarily unavailable, please try again later"
+    );
+  }
+  return redis;
 };
 
-// Storing the OTP in Database
-export const createOtp = async (email: string) => {
+// Buat OTP baru (menggantikan OTP lama) lalu kirim ke email
+export const createOtp = async (email: string, purpose: OtpPurpose = "verify") => {
+  const client = requireRedis();
+  const key = codeKey(email, purpose);
+  const cooldown = cooldownKey(email, purpose);
+
+  const cooldownSet = await client.set(
+    cooldown,
+    "1",
+    "EX",
+    OTP_RESEND_COOLDOWN_SECONDS,
+    "NX"
+  );
+  if (cooldownSet !== "OK") {
+    const wait = Math.max(1, await client.ttl(cooldown));
+    throw new TooManyRequestsError(
+      `Please wait ${wait} seconds before requesting a new OTP`,
+      wait
+    );
+  }
+
   const otp = generateOTP();
-  const expiresAt = new Date();
-  expiresAt.setMinutes(expiresAt.getMinutes() + 10); // OTP will expire in 10 minutes
+  await client
+    .multi()
+    .del(key)
+    .hset(key, { hash: hashOtp(email, otp), attempts: 0 })
+    .expire(key, OTP_TTL_SECONDS)
+    .exec();
 
   try {
-    // Delete any existing OTPs for this Email
-    await prisma.oTP.deleteMany({
-      where: { email },
-    });
-
-    // Creating new OTP
-    await prisma.oTP.create({
-      data: {
-        email,
-        code: otp,
-        expires_at: expiresAt,
-      },
-    });
-
-    // Sending OTP to Email
-    await sendOTPEmail(email, "", otp);
-    return true;
+    // Dikirim oleh worker dengan percobaan ulang otomatis
+    await enqueueOtpEmail(email, otp, purpose);
   } catch (error) {
-    console.error("Error creating OTP:", error);
-    throw new Error("Failed to create OTP: " + error.message);
+    // Jika gagal masuk antrean: buang kode & jeda supaya pengguna bisa langsung coba lagi
+    await client.del(key, cooldown);
+    throw error;
   }
+
+  return true;
 };
 
-// Verify OTP
-export const verifyOtp = async (email: string, otp: string) => {
-  const otpData = await prisma.oTP.findFirst({
-    where: {
-      email,
-      code: otp,
-      expires_at: {
-        gt: new Date(),
-      },
-    },
-  });
+// Cek OTP.
+export const verifyOtp = async (
+  email: string,
+  otp: string,
+  purpose: OtpPurpose = "verify"
+) => {
+  const client = requireRedis();
+  const key = codeKey(email, purpose);
 
-  if (!otpData) {
-    return false;
+  const storedHash = await client.hget(key, "hash");
+  if (!storedHash) return false;
+
+  const attempts = await client.hincrby(key, "attempts", 1);
+  if (attempts > OTP_MAX_ATTEMPTS) {
+    await client.del(key);
+    throw new TooManyRequestsError(
+      "Too many failed attempts, please request a new OTP"
+    );
   }
 
-  // Delete the OTP once OTP is used
-  await prisma.oTP.delete({
-    where: { id: otpData.id },
-  });
-  return true;
+  const expected = Buffer.from(storedHash, "hex");
+  const actual = Buffer.from(hashOtp(email, otp), "hex");
+  const isValid = timingSafeEqual(expected, actual);
+
+  if (isValid) {
+    await client.del(key);
+    return true;
+  }
+
+  // Jika Percobaan terakhir gagal: hapus kode dan beri tahu bahwa harus minta OTP baru
+  if (attempts >= OTP_MAX_ATTEMPTS) {
+    await client.del(key);
+    throw new TooManyRequestsError(
+      "Too many failed attempts, please request a new OTP"
+    );
+  }
+  return false;
 };

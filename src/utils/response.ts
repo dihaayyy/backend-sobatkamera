@@ -1,4 +1,5 @@
 import type { Response } from "express";
+import { isProduction } from "../config/security.js";
 
 export const response = {
   // Success response
@@ -15,7 +16,7 @@ export const response = {
     });
   },
 
-  // Error response - selalu tampilkan error untuk debugging
+
   error: (
     res: Response,
     message = "Error",
@@ -26,8 +27,8 @@ export const response = {
       status: false,
       message,
     };
-    if (error) {
-      responseObj.error = error; // Selalu tampilkan error untuk debugging
+    if (error && !(isProduction && statusCode >= 500)) {
+      responseObj.error = error;
     }
     res.status(statusCode).json(responseObj);
   },

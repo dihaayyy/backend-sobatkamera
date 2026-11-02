@@ -25,6 +25,7 @@ export const updateReviewSchema = z.object({
   comment: z
     .string()
     .min(5, "Comment must be at least 5 characters")
+    .nullable()
     .optional(),
 });
 

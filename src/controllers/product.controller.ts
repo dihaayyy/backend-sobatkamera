@@ -10,7 +10,10 @@ import {
   updateProductStatus,
 } from "../services/product.service.js";
 import { response } from "../utils/response.js";
+import { sendServiceError } from "../utils/serviceError.js";
 import type { Prisma } from "@prisma/client";
+import { parseBuyerLocation } from "../utils/geo.js";
+import type { UpdateProductStatusInput } from "../models/product.model.js";
 
 // GET: Get all products with filtering and pagination
 export const getAllProductsController = async (req: Request, res: Response) => {
@@ -20,20 +23,24 @@ export const getAllProductsController = async (req: Request, res: Response) => {
       page: query.page || 1,
       limit: query.limit || 10,
       search: query.search,
+      kategori: query.kategori,
+      provinsi: query.provinsi,
+      kota: query.kota,
       min_price_sewa: query.min_price_sewa,
       max_price_sewa: query.max_price_sewa,
       min_price_jual: query.min_price_jual,
       max_price_jual: query.max_price_jual,
       status: query.status,
       owner_id: query.owner_id,
+      buyer: parseBuyerLocation(query),
+      dalam_jangkauan: query.dalam_jangkauan === "true",
     };
 
-    const result = await getAllProducts(filters);
+    const result = await getAllProducts(filters, req.user);
 
     return response.success(res, result, "Products retrieved successfully");
   } catch (error) {
-    console.error("Error getting products:", error);
-    return response.error(res, "Failed to get products", 500, error.message);
+    return sendServiceError(res, error, "Failed to get products");
   }
 };
 
@@ -41,15 +48,15 @@ export const getAllProductsController = async (req: Request, res: Response) => {
 export const getProductByIdController = async (req: Request<{ id: string }>, res: Response) => {
   try {
     const { id } = req.params;
-    const product = await getProductById(id);
+    const product = await getProductById(
+      id,
+      req.user,
+      parseBuyerLocation(req.query as QueryParams)
+    );
 
     return response.success(res, product, "Product retrieved successfully");
   } catch (error) {
-    if (error.message === "Product not found") {
-      return response.error(res, error.message, 404);
-    }
-    console.error("Error getting product:", error);
-    return response.error(res, "Failed to get product", 500, error.message);
+    return sendServiceError(res, error, "Failed to get product");
   }
 };
 
@@ -59,6 +66,8 @@ export const createProductController = async (req: Request, res: Response) => {
     const {
       nama_kamera,
       deskripsi,
+      kategori,
+      gambar,
       stok_sewa,
       stok_jual,
       harga_sewa_per_hari,
@@ -71,6 +80,8 @@ export const createProductController = async (req: Request, res: Response) => {
     const productData = {
       nama_kamera,
       deskripsi,
+      kategori,
+      gambar,
       stok_sewa: parseInt(stok_sewa),
       stok_jual: parseInt(stok_jual),
       harga_sewa_per_hari: harga_sewa_per_hari
@@ -89,11 +100,7 @@ export const createProductController = async (req: Request, res: Response) => {
       201
     );
   } catch (error) {
-    if (error.message === "Owner not found") {
-      return response.error(res, error.message, 404);
-    }
-    console.error("Error creating product:", error);
-    return response.error(res, "Failed to create product", 500, error.message);
+    return sendServiceError(res, error, "Failed to create product");
   }
 };
 
@@ -105,10 +112,12 @@ export const updateProductController = async (req: Request<{ id: string }>, res:
     const userRole = req.user!.role;
 
     // Filter out undefined values
-    const updateData: Prisma.ProductUpdateInput = {};
+    const updateData: Prisma.ProductUpdateManyMutationInput = {};
     const allowedFields = [
       "nama_kamera",
       "deskripsi",
+      "kategori",
+      "gambar",
       "stok_sewa",
       "stok_jual",
       "harga_sewa_per_hari",
@@ -129,18 +138,17 @@ export const updateProductController = async (req: Request<{ id: string }>, res:
       }
     });
 
-    const product = await updateProduct(id, updateData, userId, userRole);
+    const product = await updateProduct(
+      id,
+      updateData,
+      new Date(req.body.expected_updated_at),
+      userId,
+      userRole
+    );
 
     return response.success(res, product, "Product updated successfully");
   } catch (error) {
-    if (error.message === "Product not found") {
-      return response.error(res, error.message, 404);
-    }
-    if (error.message === "Unauthorized to update this product") {
-      return response.error(res, error.message, 403);
-    }
-    console.error("Error updating product:", error);
-    return response.error(res, "Failed to update product", 500, error.message);
+    return sendServiceError(res, error, "Failed to update product");
   }
 };
 
@@ -155,14 +163,7 @@ export const deleteProductController = async (req: Request<{ id: string }>, res:
 
     return response.success(res, null, "Product deleted successfully");
   } catch (error) {
-    if (error.message === "Product not found") {
-      return response.error(res, error.message, 404);
-    }
-    if (error.message === "Unauthorized to delete this product") {
-      return response.error(res, error.message, 403);
-    }
-    console.error("Error deleting product:", error);
-    return response.error(res, "Failed to delete product", 500, error.message);
+    return sendServiceError(res, error, "Failed to delete product");
   }
 };
 
@@ -185,13 +186,7 @@ export const getMyProductsController = async (req: Request, res: Response) => {
       "User products retrieved successfully"
     );
   } catch (error) {
-    console.error("Error getting user products:", error);
-    return response.error(
-      res,
-      "Failed to get user products",
-      500,
-      error.message
-    );
+    return sendServiceError(res, error, "Failed to get user products");
   }
 };
 
@@ -199,17 +194,12 @@ export const getMyProductsController = async (req: Request, res: Response) => {
 export const updateProductStatusController = async (req: Request<{ id: string }>, res: Response) => {
   try {
     const { id } = req.params;
-    const { status } = req.body;
+    const input: UpdateProductStatusInput =
+      req.body.status === "rejected"
+        ? { status: "rejected", rejection_reason: req.body.rejection_reason.trim() }
+        : { status: "published" };
 
-    if (!["pending_verification", "published"].includes(status)) {
-      return response.error(
-        res,
-        "Invalid status. Must be 'pending_verification' or 'published'",
-        400
-      );
-    }
-
-    const product = await updateProductStatus(id, status);
+    const product = await updateProductStatus(id, input);
 
     return response.success(
       res,
@@ -217,15 +207,6 @@ export const updateProductStatusController = async (req: Request<{ id: string }>
       "Product status updated successfully"
     );
   } catch (error) {
-    if (error.message === "Product not found") {
-      return response.error(res, error.message, 404);
-    }
-    console.error("Error updating product status:", error);
-    return response.error(
-      res,
-      "Failed to update product status",
-      500,
-      error.message
-    );
+    return sendServiceError(res, error, "Failed to update product status");
   }
 };

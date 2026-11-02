@@ -1,0 +1,378 @@
+import { Prisma, type Product, type TransactionType } from "@prisma/client";
+import prisma from "../config/prisma.js";
+import {
+  AppError,
+  BadRequestError,
+  ConflictError,
+  NotFoundError,
+} from "../errors/AppError.js";
+import type {
+  AddToCartInput,
+  CheckoutCartInput,
+  UpdateCartItemInput,
+} from "../models/cart.model.js";
+import { rentalReach, type Coordinates } from "../utils/geo.js";
+import { isOnlinePayment, rentalAmountDue } from "../utils/payment.js";
+import {
+  assertPaymentMethodAvailable,
+  createPaymentForOrders,
+  startOnlinePayment,
+} from "./payment.service.js";
+import { invalidateProductCache } from "./productCache.service.js";
+import {
+  afterRentalCreated,
+  assertInRentalRange,
+  assertRentable,
+  insertRental,
+  storeLocationSelect,
+} from "./rental.service.js";
+import { afterSaleCreated, assertPurchasable, insertSale } from "./sale.service.js";
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+const cartProductSelect = {
+  product_id: true,
+  nama_kamera: true,
+  gambar: true,
+  harga_sewa_per_hari: true,
+  harga_jual: true,
+  stok_sewa: true,
+  stok_jual: true,
+  status: true,
+  owner: {
+    select: {
+      user_id: true,
+      name: true,
+      fullname: true,
+
+      store: { select: { nama_toko: true, slug: true, kota: true, ...storeLocationSelect } }, // null untuk penjual lama yang belum mengaktifkan toko
+    },
+  },
+} satisfies Prisma.ProductSelect;
+
+type CartItemWithProduct = Prisma.CartItemGetPayload<{
+  include: { product: { select: typeof cartProductSelect } };
+}>;
+
+// Jangkauan sewa toko dari lokasi pembeli - null kalau toko tidak membatasi jangkauan.
+const rentalReachOf = (item: CartItemWithProduct, buyer?: Coordinates) => {
+  const store = item.product.owner.store;
+  if (!store || store.latitude === null || store.longitude === null) return null;
+  return { radius_km: store.radius_sewa_km, ...rentalReach(store, buyer) };
+};
+
+// Tambahkan harga satuan, subtotal, ketersediaan, dan jangkauan sewa ke setiap item
+const withPricing = (item: CartItemWithProduct, buyer?: Coordinates) => {
+  const isRental = item.mode === "sewa";
+  const price = Number(
+    (isRental ? item.product.harga_sewa_per_hari : item.product.harga_jual) ?? 0
+  );
+  const stock = isRental ? item.product.stok_sewa : item.product.stok_jual;
+
+  return {
+    ...item,
+    price,
+    price_at_add: item.price_at_add === null ? null : Number(item.price_at_add),
+    subtotal: isRental ? price * (item.rental_days ?? 1) : price,
+    is_available: item.product.status === "published" && stock > 0 && price > 0,
+    rental_reach: rentalReachOf(item, buyer),
+  };
+};
+
+const modePrice = (
+  product: Pick<Product, "harga_sewa_per_hari" | "harga_jual">,
+  mode: TransactionType
+) => (mode === "sewa" ? product.harga_sewa_per_hari : product.harga_jual);
+
+const assertModeAvailable = (
+  product: Pick<
+    Product,
+    "status" | "harga_sewa_per_hari" | "harga_jual" | "stok_sewa" | "stok_jual"
+  >,
+  mode: TransactionType
+) => {
+  const isRental = mode === "sewa";
+  const price = isRental ? product.harga_sewa_per_hari : product.harga_jual;
+  const stock = isRental ? product.stok_sewa : product.stok_jual;
+
+  if (product.status !== "published" || !price) {
+    throw new BadRequestError(
+      isRental ? "Product is not available for rental" : "Product is not available for sale"
+    );
+  }
+
+  if (stock <= 0) {
+    throw new BadRequestError("Product is out of stock");
+  }
+};
+
+const findCartItemForUser = async (id: string, userId: string) => {
+  const item = await prisma.cartItem.findUnique({
+    where: { cart_item_id: id },
+  });
+
+  if (!item || item.user_id !== userId) {
+    throw new NotFoundError("Cart item not found");
+  }
+
+  return item;
+};
+
+// Get the user's cart
+export const getCart = async (userId: string, buyer?: Coordinates) => {
+  const items = await prisma.cartItem.findMany({
+    where: { user_id: userId },
+    include: { product: { select: cartProductSelect } },
+    orderBy: { created_at: "desc" },
+  });
+
+  const pricedItems = items.map((item) => withPricing(item, buyer));
+
+  return {
+    items: pricedItems,
+    total_items: pricedItems.length,
+    // Subtotal hanya dari item yang masih bisa dipesan
+    subtotal: pricedItems
+      .filter((item) => item.is_available)
+      .reduce((sum, item) => sum + item.subtotal, 0),
+  };
+};
+
+// Add a product to the cart (produk & mode yang sama akan diperbarui, bukan diduplikasi)
+export const addToCart = async (data: AddToCartInput, userId: string) => {
+  const product = await prisma.product.findUnique({
+    where: { product_id: data.product_id },
+  });
+
+  if (!product) {
+    throw new NotFoundError("Product not found");
+  }
+
+  if (product.owner_id === userId) {
+    throw new BadRequestError("You cannot add your own product to the cart");
+  }
+
+  assertModeAvailable(product, data.mode);
+
+  const rentalDays = data.mode === "sewa" ? data.rental_days : null;
+  const priceAtAdd = modePrice(product, data.mode);
+
+  const item = await prisma.cartItem.upsert({
+    where: {
+      user_id_product_id_mode: {
+        user_id: userId,
+        product_id: data.product_id,
+        mode: data.mode,
+      },
+    },
+    create: {
+      user_id: userId,
+      product_id: data.product_id,
+      mode: data.mode,
+      rental_days: rentalDays,
+      price_at_add: priceAtAdd,
+    },
+    update: { rental_days: rentalDays, price_at_add: priceAtAdd },
+    include: { product: { select: cartProductSelect } },
+  });
+
+  return withPricing(item);
+};
+
+export const updateCartItem = async (
+  id: string,
+  userId: string,
+  data: UpdateCartItemInput
+) => {
+  const item = await findCartItemForUser(id, userId);
+  const mode = data.mode ?? item.mode;
+
+  if (mode !== "sewa" && data.rental_days !== undefined) {
+    throw new BadRequestError("Only rental items have rental days");
+  }
+
+  let priceAtAdd: Prisma.Decimal | null | undefined;
+  if (mode !== item.mode) {
+    const product = await prisma.product.findUniqueOrThrow({
+      where: { product_id: item.product_id },
+    });
+    assertModeAvailable(product, mode);
+    priceAtAdd = modePrice(product, mode);
+  }
+
+  try {
+    const updatedItem = await prisma.cartItem.update({
+      where: { cart_item_id: id },
+      data: {
+        mode,
+        rental_days: mode === "sewa" ? data.rental_days ?? item.rental_days ?? 1 : null,
+        ...(priceAtAdd !== undefined && { price_at_add: priceAtAdd }),
+      },
+      include: { product: { select: cartProductSelect } },
+    });
+
+    return withPricing(updatedItem);
+  } catch (error) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
+      throw new ConflictError(
+        mode === "sewa"
+          ? "This product is already in your cart for rental"
+          : "This product is already in your cart for purchase"
+      );
+    }
+    throw error;
+  }
+};
+
+// Remove an item from the cart
+export const removeCartItem = async (id: string, userId: string) => {
+  await findCartItemForUser(id, userId);
+  await prisma.cartItem.delete({ where: { cart_item_id: id } });
+};
+
+// Clear the user's cart
+export const clearCart = async (userId: string) => {
+  const result = await prisma.cartItem.deleteMany({
+    where: { user_id: userId },
+  });
+
+  return { deleted: result.count };
+};
+
+const withProductName = async <T>(name: string, run: () => T | Promise<T>) => {
+  try {
+    return await run();
+  } catch (error) {
+    if (error instanceof AppError) {
+      throw new AppError(`${name}: ${error.message}`, error.statusCode, error.details);
+    }
+    throw error;
+  }
+};
+
+export const checkoutCart = async (data: CheckoutCartInput, userId: string) => {
+  const cartItemIds = data.items.map((item) => item.cart_item_id);
+  const startDates = new Map(
+    data.items.map((item) => [item.cart_item_id, item.tanggal_mulai])
+  );
+  const expectedPrices = new Map(
+    data.items.map((item) => [item.cart_item_id, item.expected_price])
+  );
+
+  const cartItems = await prisma.cartItem.findMany({
+    where: { cart_item_id: { in: cartItemIds }, user_id: userId },
+    include: {
+      product: { include: { owner: { select: { store: { select: storeLocationSelect } } } } },
+    },
+  });
+
+  if (cartItems.length !== cartItemIds.length) {
+    throw new NotFoundError("Some cart items were not found. Please reload your cart");
+  }
+
+  for (const item of cartItems) {
+    await withProductName(item.product.nama_kamera, () => {
+      if (item.mode === "sewa") {
+        assertRentable(item.product, userId);
+        assertInRentalRange(item.product.owner.store, data.buyer_location);
+        if (!startDates.get(item.cart_item_id)) {
+          throw new BadRequestError("Start date is required for rental items");
+        }
+      } else {
+        assertPurchasable(item.product, userId);
+      }
+    });
+  }
+
+  const priceChanges = cartItems.flatMap((item) => {
+    const expected = expectedPrices.get(item.cart_item_id);
+    const current = Number(
+      (item.mode === "sewa" ? item.product.harga_sewa_per_hari : item.product.harga_jual) ?? 0
+    );
+    return expected === undefined || expected === current
+      ? []
+      : [
+          {
+            cart_item_id: item.cart_item_id,
+            nama_kamera: item.product.nama_kamera,
+            mode: item.mode,
+            old_price: expected,
+            new_price: current,
+          },
+        ];
+  });
+  if (priceChanges.length > 0) {
+    throw new ConflictError("Some prices have changed. Please review your cart", {
+      price_changes: priceChanges,
+    });
+  }
+
+  const hasPurchase = cartItems.some((item) => item.mode === "beli");
+  if (hasPurchase && !data.shipping_address) {
+    throw new BadRequestError("Shipping address is required for purchased items");
+  }
+  assertPaymentMethodAvailable(data.payment_method);
+
+  const ordered = [...cartItems].sort((a, b) =>
+    a.product_id < b.product_id ? -1 : a.product_id > b.product_id ? 1 : 0
+  );
+
+  const { rentals, sales, paymentId } = await prisma.$transaction(
+    async (tx) => {
+      const rentals: Awaited<ReturnType<typeof insertRental>>[] = [];
+      const sales: Awaited<ReturnType<typeof insertSale>>[] = [];
+
+      for (const item of ordered) {
+        await withProductName(item.product.nama_kamera, async () => {
+          if (item.mode === "sewa") {
+            const start = new Date(startDates.get(item.cart_item_id)!);
+            const end = new Date(start.getTime() + (item.rental_days ?? 1) * DAY_MS);
+            rentals.push(
+              await insertRental(tx, {
+                product: item.product,
+                userId,
+                start,
+                end,
+                paymentMethod: data.payment_method,
+              })
+            );
+          } else {
+            sales.push(
+              await insertSale(tx, {
+                product: item.product,
+                userId,
+                paymentMethod: data.payment_method,
+                shippingAddress: data.shipping_address,
+              })
+            );
+          }
+        });
+      }
+
+      await tx.cartItem.deleteMany({
+        where: { cart_item_id: { in: cartItemIds }, user_id: userId },
+      });
+
+      const payment = isOnlinePayment(data.payment_method)
+        ? await createPaymentForOrders(tx, { userId, rentals, sales })
+        : null;
+
+      return { rentals, sales, paymentId: payment?.payment_id ?? null };
+    },
+    { timeout: 15_000 }
+  );
+
+  for (const rental of rentals) await afterRentalCreated(rental);
+  for (const sale of sales) await afterSaleCreated(sale);
+  await invalidateProductCache(); // stok jual & jadwal sewa berubah
+
+  const totalDue =
+    rentals.reduce((sum, rental) => sum + Number(rentalAmountDue(rental)), 0) +
+    sales.reduce((sum, sale) => sum + Number(sale.total_harga), 0);
+
+  const payment = paymentId
+    ? { payment_id: paymentId, invoice_url: await startOnlinePayment(paymentId) }
+    : null;
+
+  return { rentals, sales, total_due: totalDue, payment };
+};

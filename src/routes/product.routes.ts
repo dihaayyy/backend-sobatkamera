@@ -14,12 +14,16 @@ import {
   validateProductQuery,
   validateUpdateProductStatus,
 } from "../middlewares/product.js";
-import { authenticateToken, isAdmin } from "../middlewares/jwtAuth.js";
+import {
+  authenticateToken,
+  isAdmin,
+  optionalAuth,
+} from "../middlewares/jwtAuth.js";
 
 const router = Router();
 
-// Public routes
-router.get("/", validateProductQuery, getAllProductsController);
+// Public routes (only published products, unless admin)
+router.get("/", optionalAuth, validateProductQuery, getAllProductsController);
 
 // Protected routes (require authentication)
 router.post(
@@ -40,7 +44,7 @@ router.put(
 );
 
 
-router.get("/:id", getProductByIdController);
+router.get("/:id", optionalAuth, getProductByIdController);
 router.put(
   "/:id",
   authenticateToken,

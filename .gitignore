@@ -2,5 +2,14 @@ node_modules
 dist
 # Keep environment variables out of version control
 .env
+.env.*
+
+# Test lokal (memakai database terpisah dari .env.test)
+tests/
 
 /generated/prisma
+
+# Log and file Systems
+*.log 
+.DS_Store
+Thumbs.db

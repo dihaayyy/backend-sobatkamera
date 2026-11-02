@@ -9,8 +9,10 @@ import {
   deleteReview,
   getUserReviews,
   getOwnerProductReviews,
+  getPendingReviews,
 } from "../services/review.service.js";
 import { response } from "../utils/response.js";
+import { sendServiceError } from "../utils/serviceError.js";
 import type { UpdateReviewInput } from "../models/review.model.js";
 
 // GET: Get all reviews with filtering and pagination (Admin only)
@@ -31,8 +33,7 @@ export const getAllReviewsController = async (req: Request, res: Response) => {
 
     return response.success(res, result, "Reviews retrieved successfully");
   } catch (error) {
-    console.error("Error getting reviews:", error);
-    return response.error(res, "Failed to get reviews", 500, error.message);
+    return sendServiceError(res, error, "Failed to get reviews");
   }
 };
 
@@ -57,13 +58,7 @@ export const getProductReviewsController = async (req: Request<{ product_id: str
       "Product reviews retrieved successfully"
     );
   } catch (error) {
-    console.error("Error getting product reviews:", error);
-    return response.error(
-      res,
-      "Failed to get product reviews",
-      500,
-      error.message
-    );
+    return sendServiceError(res, error, "Failed to get product reviews");
   }
 };
 
@@ -75,11 +70,7 @@ export const getReviewByIdController = async (req: Request<{ id: string }>, res:
 
     return response.success(res, review, "Review retrieved successfully");
   } catch (error) {
-    if (error.message === "Review not found") {
-      return response.error(res, error.message, 404);
-    }
-    console.error("Error getting review:", error);
-    return response.error(res, "Failed to get review", 500, error.message);
+    return sendServiceError(res, error, "Failed to get review");
   }
 };
 
@@ -100,19 +91,7 @@ export const createReviewController = async (req: Request, res: Response) => {
 
     return response.success(res, review, "Review created successfully", 201);
   } catch (error) {
-    if (error.message === "Product not found") {
-      return response.error(res, error.message, 404);
-    }
-    if (
-      error.message === "You cannot review your own product" ||
-      error.message === "You have already reviewed this product" ||
-      error.message ===
-        "You can only review products you have purchased or rented"
-    ) {
-      return response.error(res, error.message, 400);
-    }
-    console.error("Error creating review:", error);
-    return response.error(res, "Failed to create review", 500, error.message);
+    return sendServiceError(res, error, "Failed to create review");
   }
 };
 
@@ -141,14 +120,7 @@ export const updateReviewController = async (req: Request<{ id: string }>, res: 
 
     return response.success(res, review, "Review updated successfully");
   } catch (error) {
-    if (error.message === "Review not found") {
-      return response.error(res, error.message, 404);
-    }
-    if (error.message === "Unauthorized to update this review") {
-      return response.error(res, error.message, 403);
-    }
-    console.error("Error updating review:", error);
-    return response.error(res, "Failed to update review", 500, error.message);
+    return sendServiceError(res, error, "Failed to update review");
   }
 };
 
@@ -163,14 +135,7 @@ export const deleteReviewController = async (req: Request<{ id: string }>, res: 
 
     return response.success(res, null, "Review deleted successfully");
   } catch (error) {
-    if (error.message === "Review not found") {
-      return response.error(res, error.message, 404);
-    }
-    if (error.message === "Unauthorized to delete this review") {
-      return response.error(res, error.message, 403);
-    }
-    console.error("Error deleting review:", error);
-    return response.error(res, "Failed to delete review", 500, error.message);
+    return sendServiceError(res, error, "Failed to delete review");
   }
 };
 
@@ -189,13 +154,22 @@ export const getUserReviewsController = async (req: Request, res: Response) => {
 
     return response.success(res, result, "User reviews retrieved successfully");
   } catch (error) {
-    console.error("Error getting user reviews:", error);
-    return response.error(
+    return sendServiceError(res, error, "Failed to get user reviews");
+  }
+};
+
+// GET: Get completed transactions the user has not reviewed yet
+export const getPendingReviewsController = async (req: Request, res: Response) => {
+  try {
+    const result = await getPendingReviews(req.user!.userId);
+
+    return response.success(
       res,
-      "Failed to get user reviews",
-      500,
-      error.message
+      result,
+      "Pending reviews retrieved successfully"
     );
+  } catch (error) {
+    return sendServiceError(res, error, "Failed to get pending reviews");
   }
 };
 
@@ -218,12 +192,6 @@ export const getOwnerProductReviewsController = async (req: Request, res: Respon
       "Owner product reviews retrieved successfully"
     );
   } catch (error) {
-    console.error("Error getting owner product reviews:", error);
-    return response.error(
-      res,
-      "Failed to get owner product reviews",
-      500,
-      error.message
-    );
+    return sendServiceError(res, error, "Failed to get owner product reviews");
   }
 };

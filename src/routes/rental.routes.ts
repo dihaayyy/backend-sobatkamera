@@ -8,14 +8,17 @@ import {
   getUserRentalsController,
   getOwnerRentalsController,
   updateRentalStatusController,
-  updateDepositStatusController
+  updateDepositStatusController,
+  updateRentalFulfillmentStatusController,
+  markRentalAsPaidController
 } from "../controllers/rental.controller.js";
 import {
   validateCreateRental,
   validateUpdateRental,
   validateRentalQuery,
   validateUpdateRentalStatus,
-  validateUpdateDepositStatus
+  validateUpdateDepositStatus,
+  validateUpdateFulfillmentStatus
 } from "../middlewares/rental.js";
 import { authenticateToken, isAdmin } from "../middlewares/jwtAuth.js";
 
@@ -32,6 +35,8 @@ router.delete("/:id", authenticateToken, cancelRentalController);
 // Owner/Admin routes
 router.put("/:id/status", authenticateToken, validateUpdateRentalStatus, updateRentalStatusController);
 router.put("/:id/deposit-status", authenticateToken, validateUpdateDepositStatus, updateDepositStatusController);
+router.put("/:id/fulfillment-status", authenticateToken, validateUpdateFulfillmentStatus, updateRentalFulfillmentStatusController);
+router.put("/:id/payment", authenticateToken, markRentalAsPaidController);
 
 // Admin only routes
 router.get("/", authenticateToken, isAdmin, validateRentalQuery, getAllRentalsController);

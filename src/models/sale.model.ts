@@ -1,17 +1,18 @@
 import { z } from "zod";
+import { lockedPaymentMethodSchema, paymentMethodSchema } from "./payment.model.js";
 
 // Schema for creating a sale transaction
 export const createSaleSchema = z.object({
   product_id: z.string().min(1, "Product ID is required"),
-  payment_method: z.string().min(1, "Payment method is required").optional(),
+  payment_method: paymentMethodSchema,
   shipping_address: z.string().min(10, "Shipping address must be at least 10 characters").optional()
 });
 
-// Schema for updating sale transaction
+// Schema for updating sale transaction (oleh pembeli).
+// status sengaja tidak ada: diubah lewat PUT /:id/status oleh pemilik/admin.
 export const updateSaleSchema = z.object({
-  payment_method: z.string().min(1, "Payment method is required").optional(),
-  shipping_address: z.string().min(10, "Shipping address must be at least 10 characters").optional(),
-  status: z.enum(["pending", "confirmed", "completed", "cancelled"]).optional()
+  payment_method: lockedPaymentMethodSchema,
+  shipping_address: z.string().min(10, "Shipping address must be at least 10 characters").optional()
 });
 
 // Schema for sale query parameters
@@ -21,7 +22,10 @@ export const saleQuerySchema = z.object({
   status: z.enum(["pending", "confirmed", "completed", "cancelled"]).optional(),
   user_id: z.string().optional(),
   product_id: z.string().optional(),
-  payment_method: z.string().optional()
+  payment_method: z.string().optional(),
+  fulfillment_status: z
+    .enum(["diproses", "siap_diambil", "diantar", "sampai"])
+    .optional()
 });
 
 // Schema for updating sale status
