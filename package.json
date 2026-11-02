@@ -14,6 +14,7 @@
     "start": "node dist/server.js",
     "start:worker": "node dist/worker.js",
     "seed": "tsx prisma/seed.ts",
+    "seed:demo": "tsx prisma/seed-demo.ts",
     "postinstall": "prisma generate"
   },
   "keywords": [],

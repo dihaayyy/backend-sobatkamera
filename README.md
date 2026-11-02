@@ -92,6 +92,7 @@ Untuk email saat development, buat akun uji di [ethereal.email](https://ethereal
 | `npm run start:worker` | Jalankan worker hasil build |
 | `npm run typecheck` | Cek tipe TypeScript |
 | `npm run seed` | Buat atau perbarui akun admin |
+| `npm run seed:demo` | Isi data demo: 5 toko, 16 produk berfoto, pembeli, pesanan & ulasan (bisa dijalankan ulang) |
 
 
 ## Endpoint
