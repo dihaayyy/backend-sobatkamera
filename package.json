@@ -10,6 +10,7 @@
     "dev": "tsx watch server.ts",
     "worker": "tsx watch worker.ts",
     "build": "tsc",
+    "vercel-build": "tsc && prisma migrate deploy",
     "typecheck": "tsc --noEmit",
     "start": "node dist/server.js",
     "start:worker": "node dist/worker.js",

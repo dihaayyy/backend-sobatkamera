@@ -37,6 +37,21 @@ export const redis = redisUrl ? createClient(redisUrl) : null;
 
 export const isRedisReady = () => redis?.status === "ready";
 
+export const waitForRedisReady = async (timeoutMs = 3_000) => {
+  const client = redis;
+  if (!client || client.status === "ready" || client.status === "end") return;
+
+  await new Promise<void>((resolve) => {
+    const done = () => {
+      clearTimeout(timer);
+      client.off("ready", done);
+      resolve();
+    };
+    const timer = setTimeout(done, timeoutMs);
+    client.once("ready", done);
+  });
+};
+
 export const getRedisStatus = () => redis?.status ?? "disabled";
 
 // Tutup koneksi saat server berhenti

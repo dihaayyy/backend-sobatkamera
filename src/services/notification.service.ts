@@ -8,6 +8,7 @@ import prisma from "../config/prisma.js";
 import { getPagination, pageMeta } from "../utils/pagination.js";
 import { NotFoundError } from "../errors/AppError.js";
 import { enqueueNotificationEmail } from "../queues/producers.js";
+import { isInlineQueue } from "../queues/connection.js";
 
 export interface NotificationFilters {
   page?: number | string;
@@ -41,7 +42,8 @@ export const createNotification = async (
   tx: Prisma.TransactionClient = prisma
 ) => {
   const notification = await tx.notification.create({ data });
-  void enqueueNotificationEmail(notification.notification_id);
+  const queued = enqueueNotificationEmail(notification.notification_id);
+  if (isInlineQueue) await queued;
   return notification;
 };
 
