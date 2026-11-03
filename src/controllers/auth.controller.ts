@@ -13,6 +13,7 @@ import {
   verifyUserOtp,
 } from "../services/auth.service.js";
 import { getBearerToken } from "../middlewares/jwtAuth.js";
+import { TooManyRequestsError } from "../errors/AppError.js";
 import { response } from "../utils/response.js";
 import { sendServiceError } from "../utils/serviceError.js";
 
@@ -24,8 +25,14 @@ export const register = async (req: Request, res: Response) => {
     // Register user (will be Unverified)
     const user = await registerUser({ name, email, password });
 
-    // Generate and send OTP
-    await createOtp(email);
+    // Generate and send OTP (masih cooldown = OTP sebelumnya masih berlaku)
+    let otpSent = true;
+    try {
+      await createOtp(email);
+    } catch (error) {
+      if (!(error instanceof TooManyRequestsError)) throw error;
+      otpSent = false;
+    }
 
     return response.success(
       res,
@@ -35,7 +42,7 @@ export const register = async (req: Request, res: Response) => {
         email: user.email,
         role: user.role,
         is_verified: user.is_verified,
-        otp_sent: true,
+        otp_sent: otpSent,
       },
       "OTP sent to your email",
       201
