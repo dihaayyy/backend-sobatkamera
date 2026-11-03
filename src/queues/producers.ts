@@ -1,6 +1,9 @@
 import type { JobsOptions } from "bullmq";
 import { isRedisReady } from "../config/redis.js";
+import { sendOTPEmail, sendPasswordResetEmail } from "../config/mailer.js";
 import { ServiceUnavailableError } from "../errors/AppError.js";
+import { queueNotificationEmail } from "../services/emailOutbox.service.js";
+import { isInlineQueue } from "./connection.js";
 import { getQueue, QUEUE_NAMES, type TransactionKind } from "./queues.js";
 import type { OtpPurpose } from "../services/otp.service.js";
 
@@ -10,6 +13,7 @@ const WEEK_SECONDS = 7 * 24 * 60 * 60;
 // Job yang tidak wajib berhasil saat ditambahkan (ada pengamannya): kalau Redis mati
 // atau gagal, cukup dicatat di log tanpa menggagalkan request.
 const bestEffort = async (label: string, run: () => Promise<unknown>) => {
+  if (isInlineQueue) return;
   if (!isRedisReady()) {
     console.warn(`[queue] ${label} skipped: Redis is not available`);
     return;
@@ -34,6 +38,19 @@ export const enqueueOtpEmail = async (
   otp: string,
   purpose: OtpPurpose = "verify"
 ) => {
+  if (isInlineQueue) {
+    try {
+      if (purpose === "reset") await sendPasswordResetEmail(email, otp);
+      else await sendOTPEmail(email, "", otp);
+    } catch (error) {
+      console.error("[otp] email failed:", (error as Error).message);
+      throw new ServiceUnavailableError(
+        "Email service is temporarily unavailable, please try again later"
+      );
+    }
+    return;
+  }
+
   const queue = getQueue(QUEUE_NAMES.email);
   if (!queue || !isRedisReady()) {
     throw new ServiceUnavailableError(
@@ -54,8 +71,10 @@ export const enqueueOtpEmail = async (
 
 // Email untuk notifikasi in-app. Diberi jeda sedikit karena notifikasi biasanya dibuat
 // di dalam transaksi database yang belum di-commit saat job ditambahkan.
-export const enqueueNotificationEmail = (notificationId: string) =>
-  bestEffort(`notification email ${notificationId}`, () =>
+export const enqueueNotificationEmail = (notificationId: string) => {
+  if (isInlineQueue) return queueNotificationEmail(notificationId);
+
+  return bestEffort(`notification email ${notificationId}`, () =>
     getQueue(QUEUE_NAMES.email)!.add(
       "notification",
       { notificationId },
@@ -68,6 +87,7 @@ export const enqueueNotificationEmail = (notificationId: string) =>
       }
     )
   );
+};
 
 // ---- Tenggat pembayaran ----
 
@@ -140,6 +160,7 @@ export const rescheduleRentalReminder = async (
 
 // Peringatan di log server kalau belum ada worker yang mengambil job
 export const warnIfNoWorkers = async () => {
+  if (isInlineQueue) return;
   const queue = getQueue(QUEUE_NAMES.email);
   if (!queue || !isRedisReady()) return;
   try {

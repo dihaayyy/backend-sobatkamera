@@ -2,7 +2,7 @@ import type { NextFunction, Request, Response } from "express";
 import multer from "multer";
 import { response } from "../utils/response.js";
 
-export const MAX_IMAGE_MB = 5;
+export const MAX_IMAGE_MB = 4;
 const IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp"];
 
 const imageUpload = multer({

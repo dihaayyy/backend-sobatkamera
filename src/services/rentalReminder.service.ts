@@ -2,6 +2,7 @@ import prisma from "../config/prisma.js";
 import { createNotification } from "./notification.service.js";
 
 const HOUR_MS = 60 * 60 * 1000;
+const DAY_MS = 24 * HOUR_MS;
 
 // Kirim pengingat "batas pengembalian" (dipanggil job H-1).
 // Mengembalikan alasan kalau pengingat tidak perlu dikirim.
@@ -24,13 +25,12 @@ export const sendRentalDeadlineReminder = async (rentalId: string) => {
     return { sent: false, reason: "already_ended" };
   }
 
-  // Hindari pengingat ganda, mis. barang baru saja sampai (yang juga membuat
-  // notifikasi rental_deadline) atau job dijadwalkan ulang saat dikonfirmasi
+    const since = Math.min(Date.now() - 12 * HOUR_MS, rental.tanggal_selesai.getTime() - DAY_MS);
   const recentReminder = await prisma.notification.findFirst({
     where: {
       rental_transaction_id: rentalId,
       type: "rental_deadline",
-      created_at: { gte: new Date(Date.now() - 12 * HOUR_MS) },
+      created_at: { gte: new Date(since) },
     },
     select: { notification_id: true },
   });
@@ -46,4 +46,21 @@ export const sendRentalDeadlineReminder = async (rentalId: string) => {
   });
 
   return { sent: true };
+};
+
+export const sendDueRentalReminders = async (now = new Date()) => {
+  const due = await prisma.rentalTransaction.findMany({
+    where: {
+      status: "confirmed",
+      tanggal_selesai: { gt: now, lte: new Date(now.getTime() + DAY_MS) },
+    },
+    select: { rental_transaction_id: true },
+  });
+
+  let sent = 0;
+  for (const rental of due) {
+    const result = await sendRentalDeadlineReminder(rental.rental_transaction_id);
+    if (result.sent) sent++;
+  }
+  return { checked: due.length, sent };
 };
