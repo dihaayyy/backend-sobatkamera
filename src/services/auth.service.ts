@@ -7,6 +7,7 @@ import {
 } from "./tokenRevocation.service.js";
 import {
   BadRequestError,
+  ForbiddenError,
   NotFoundError,
   TooManyRequestsError,
   UnauthorizedError,
@@ -34,6 +35,16 @@ const createUser = async (userData: RegisterInput) => {
   });
 };
 
+const updateUnverifiedUser = async (userId: string, userData: RegisterInput) => {
+  const salt = await bcrypt.genSalt(10);
+  const hashedPassword = await bcrypt.hash(userData.password, salt);
+
+  return await prisma.user.update({
+    where: { user_id: userId },
+    data: { name: userData.name, password: hashedPassword },
+  });
+};
+
 const validatePassword = async (
   plainPassword: string,
   hashedPassword: string
@@ -45,12 +56,14 @@ const validatePassword = async (
 export const registerUser = async (userData: RegisterInput) => {
   // Check if user's email is already registered
   const existingUserByEmail = await findUserByEmail(userData.email);
-  if (existingUserByEmail) {
+  if (existingUserByEmail?.is_verified) {
     throw new BadRequestError("Email is already registered");
   }
 
-  // Creating new user
-  const user = await createUser(userData);
+  // Belum diverifikasi (mis. OTP gagal terkirim sebelumnya): lanjutkan ke verifikasi
+  const user = existingUserByEmail
+    ? await updateUnverifiedUser(existingUserByEmail.user_id, userData)
+    : await createUser(userData);
 
   // Return user without password for user safety
   const { password, ...userWithoutPassword } = user;
@@ -86,15 +99,25 @@ export const loginUser = async (email: string, password: string) => {
     throw new UnauthorizedError("Invalid email or password");
   }
 
-  // Check if user's email is already verified
-  if (!user.is_verified) {
-    throw new UnauthorizedError("Please verify your email first.");
-  }
-
   // Validating the Password
   const isPasswordValid = await validatePassword(password, user.password);
   if (!isPasswordValid) {
     throw new UnauthorizedError("Invalid email or password");
+  }
+
+  // Belum verifikasi -> kirim OTP baru
+  if (!user.is_verified) {
+    let otpSent = true;
+    try {
+      await createOtp(email);
+    } catch (error) {
+      if (!(error instanceof TooManyRequestsError)) throw error;
+      otpSent = false; // OTP sebelumnya masih berlaku
+    }
+    throw new ForbiddenError("Please verify your email first.", {
+      code: "EMAIL_NOT_VERIFIED",
+      otp_sent: otpSent,
+    });
   }
 
   // Generating JWT Token
