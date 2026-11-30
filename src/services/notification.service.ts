@@ -2,6 +2,7 @@ import type {
   FulfillmentStatus,
   NotificationType,
   Prisma,
+  ShippingStatus,
   TransactionType,
 } from "@prisma/client";
 import prisma from "../config/prisma.js";
@@ -28,6 +29,7 @@ export interface CreateNotificationInput {
   amount?: Prisma.Decimal | number | null;
   rating?: number;
   note?: string;
+  shipping_status?: ShippingStatus;
   rental_transaction_id?: string;
   sale_transaction_id?: string;
 }
@@ -45,6 +47,31 @@ export const createNotification = async (
   const queued = enqueueNotificationEmail(notification.notification_id);
   if (isInlineQueue) await queued;
   return notification;
+};
+
+// Beri tahu semua admin bahwa ada produk yang menunggu verifikasi.
+export const notifyAdminsProductPendingReview = async (
+  product: { product_id: string; owner_id: string },
+  resubmitted: boolean,
+  tx: Prisma.TransactionClient = prisma
+) => {
+  const admins = await tx.user.findMany({
+    where: { role: "ADMIN", user_id: { not: product.owner_id } },
+    select: { user_id: true },
+  });
+
+  for (const admin of admins) {
+    await createNotification(
+      {
+        user_id: admin.user_id,
+        product_id: product.product_id,
+        type: "product_pending_review",
+        transaction_type: null,
+        note: resubmitted ? "Diajukan ulang setelah diperbarui" : undefined,
+      },
+      tx
+    );
+  }
 };
 
 // Mark payment deadline notifications of a transaction as read (setelah dibayar)

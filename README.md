@@ -10,7 +10,8 @@ Frontend (Next.js): [dihaayyy/sobatkamera-app](https://github.com/dihaayyy/sobat
 - **Toko penjual**: aktivasi toko, lokasi toko di peta, radius jangkauan sewa, dan halaman toko publik (`GET /stores/:slug`).
 - **Produk**: CRUD oleh penjual, upload foto (Multer → Cloudinary, otomatis diperkecil dan dikompres), dan verifikasi admin (tayangkan, tolak, atau turunkan dengan alasan). Penjual yang mengubah nama, deskripsi, kategori, atau gambar membuat produk kembali menunggu verifikasi.
 - **Sewa & beli**: sewa per rentang tanggal dengan deposit 30% (selalu dihitung server), beli dengan stok, tenggat pembayaran yang membatalkan pesanan otomatis, dan status pengiriman atau pengambilan.
-- **Pembayaran online**: Xendit Invoice (VA bank, e-wallet, QRIS) dalam mode test. Satu checkout menghasilkan satu tagihan, dan pesanan ditandai lunas otomatis lewat webhook atau pengecekan status. Pilihan lainnya adalah bayar di tempat.
+- **Pembayaran online**: Xendit Invoice (VA bank, e-wallet, QRIS) dalam mode test. Satu checkout menghasilkan satu tagihan, dan pesanan ditandai lunas otomatis lewat webhook atau pengecekan status. Pilihan lainnya adalah bayar saat ambil di toko (bukan COD ke kurir).
+- **Pengiriman kurir (produk jual)**: cek ongkir per toko (JNE, J&T, SPX, SiCepat, AnterAja, Lalamove, GoBox), satu paket per toko per checkout yang diterima/ditolak sekaligus, resi, dan COD ke kurir. Status paket datang lewat webhook bertanda tangan HMAC yang idempoten dan diproses worker BullMQ. Paket retur (mis. COD ditolak) membatalkan pesanan dan mengembalikan stok. Agregatornya saat ini **simulasi** (tanpa API luar), dengan tombol simulasi kurir di dashboard toko.
 - **Keranjang**: checkout banyak produk sekaligus dalam satu transaksi database (semua berhasil atau tidak ada yang dibuat), dengan pengecekan perubahan harga dan jangkauan sewa.
 - **Lokasi**: katalog diurutkan dari toko terdekat (Haversine), dan sewa ditolak kalau pembeli di luar radius toko. Geocoding memakai Nominatim dengan antrean 1 request/detik dan cache Redis.
 - **Interaksi**: wishlist, ulasan, komplain, chat pembeli–penjual, notifikasi in-app, dan email.
@@ -37,7 +38,8 @@ Next.js ──HTTP──▶ API (server.ts) ──▶ PostgreSQL
                     Redis ◀──── Worker (worker.ts)
                      │            ├─ email (OTP, notifikasi)
                      └── BullMQ ──┼─ pembatalan pesanan yang lewat tenggat bayar
-                                  └─ pengingat H-1 pengembalian sewa
+                                  ├─ pengingat H-1 pengembalian sewa
+                                  └─ status paket kurir (webhook agregator)
 ```
 
 - API dan worker adalah **dua proses terpisah**. API hanya menambahkan job ke antrean, dan worker yang mengirim email serta menjalankan job terjadwal. Worker juga menjalankan pengecekan berkala sebagai pengaman kalau ada job tenggat bayar yang terlewat.
@@ -80,6 +82,8 @@ npm run worker              # di terminal lain: email & job terjadwal
 
 Untuk upload foto produk, buat akun gratis di [cloudinary.com](https://cloudinary.com) lalu isi `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, dan `CLOUDINARY_API_SECRET`.
 
+Pengiriman kurir memakai agregator simulasi secara default (`SHIPPING_PROVIDER=mock`), jadi tidak perlu API key. Isi `SHIPPING_WEBHOOK_SECRET` kalau webhook akan dikirim dari luar proses API; tanpa itu, secret acak dibuat setiap kali server dijalankan dan hanya tombol simulasi yang bisa menandatangani webhook.
+
 Untuk email saat development, buat akun uji di [ethereal.email](https://ethereal.email/create) dan isi `EMAIL_USER`/`EMAIL_PASS`. Email tidak benar-benar terkirim, dan link preview-nya muncul di log worker.
 
 ## Scripts
@@ -108,6 +112,7 @@ Semua endpoint ada di bawah `/api/v1`:
 | `/uploads/product-image` | upload foto produk (multipart, field `image`) |
 | `/rentals`, `/sales` | pesanan sewa & beli, status, pembayaran, deposit |
 | `/cart`, `/wishlist` | keranjang (checkout), wishlist |
+| `/shipping` | cek ongkir, lacak paket, simulasi kurir, webhook agregator |
 | `/reviews`, `/complaints` | ulasan & komplain |
 | `/chats`, `/notifications` | chat & notifikasi |
 | `/geo` | daftar wilayah, pencarian & reverse geocoding |

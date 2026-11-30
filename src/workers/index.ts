@@ -6,6 +6,7 @@ import {
   processEmail,
   processPaymentExpiry,
   processRentalReminder,
+  processShippingUpdate,
 } from "./processors.js";
 
 const createWorker = (name: string, processor: Processor, concurrency: number) => {
@@ -35,11 +36,11 @@ export const startWorkers = async () => {
     createWorker(QUEUE_NAMES.email, processEmail, 5),
     createWorker(QUEUE_NAMES.paymentExpiry, processPaymentExpiry, 5),
     createWorker(QUEUE_NAMES.rentalReminder, processRentalReminder, 5),
+    createWorker(QUEUE_NAMES.shippingUpdate, processShippingUpdate, 5),
   ];
 
-  // Pengaman: sweep berkala untuk transaksi yang job tertundanya terlewat
-  // (mis. Redis sempat mati saat transaksi dibuat). Aman dipanggil berulang:
-  // scheduler dengan id yang sama hanya diperbarui, tidak digandakan.
+  // Sweep berkala untuk transaksi yang job tertundanya terlewat
+  // (mis. Redis sempat mati saat transaksi dibuat).
   await getQueue(QUEUE_NAMES.paymentExpiry)!.upsertJobScheduler(
     "payment-expiry-sweep",
     { every: PAYMENT_EXPIRY_CHECK_MINUTES * 60 * 1000 },

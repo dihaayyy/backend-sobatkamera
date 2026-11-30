@@ -45,6 +45,19 @@ const saleForPaymentSelect = {
   payment_deadline: true,
 } satisfies Prisma.SaleTransactionSelect;
 
+const shipmentsOfSales = (client: Prisma.TransactionClient, saleIds: string[]) =>
+  saleIds.length === 0
+    ? Promise.resolve([])
+    : client.shipment.findMany({
+        where: { sales: { some: { sale_transaction_id: { in: saleIds } } } },
+        select: {
+          shipment_id: true,
+          shipping_cost: true,
+          courier_name: true,
+          courier_service: true,
+        },
+      });
+
 // Ditolak sebelum pesanan dibuat, supaya tidak ada pesanan yang tidak bisa dibayar
 export const assertPaymentMethodAvailable = (paymentMethod?: string | null) => {
   if (isOnlinePayment(paymentMethod) && !isXenditConfigured()) {
@@ -63,9 +76,11 @@ export const createPaymentForOrders = async (
 ) => {
   const { userId, rentals, sales } = params;
   const deadlines = [...rentals, ...sales].map((order) => order.payment_deadline!.getTime());
+  const shipments = await shipmentsOfSales(tx, sales.map((sale) => sale.sale_transaction_id));
   const amount = [
     ...rentals.map((rental) => rentalAmountDue(rental)),
     ...sales.map((sale) => sale.total_harga),
+    ...shipments.map((shipment) => shipment.shipping_cost),
   ].reduce((sum, value) => sum.add(value), new Prisma.Decimal(0));
 
   const payment = await tx.payment.create({
@@ -144,6 +159,14 @@ export const ensureInvoice = async (paymentId: string) => {
       name: `Beli ${sale.product.nama_kamera}`,
       quantity: 1,
       price: Math.round(Number(sale.total_harga)),
+    })),
+    ...(await shipmentsOfSales(
+      prisma,
+      payment.saleTransactions.map((sale) => sale.sale_transaction_id)
+    )).map((shipment) => ({
+      name: `Ongkir ${shipment.courier_name} ${shipment.courier_service}`,
+      quantity: 1,
+      price: Math.round(Number(shipment.shipping_cost)),
     })),
   ];
   const returnUrl = frontendPaymentUrl(paymentId);

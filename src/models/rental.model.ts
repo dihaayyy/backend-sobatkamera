@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { buyerLocationSchema } from "./geo.model.js";
-import { lockedPaymentMethodSchema, paymentMethodSchema } from "./payment.model.js";
+import { lockedPaymentMethodSchema, storePaymentMethodSchema } from "./payment.model.js";
 
 // Schema for creating a rental transaction
 export const createRentalSchema = z
@@ -18,7 +18,7 @@ export const createRentalSchema = z
     deposit_amount: z
       .undefined({ error: () => "Deposit is calculated by the server and cannot be set" })
       .optional(),
-    payment_method: paymentMethodSchema,
+    payment_method: storePaymentMethodSchema, // sewa selalu diambil di toko
     buyer_location: buyerLocationSchema.optional(),
   })
   .refine(

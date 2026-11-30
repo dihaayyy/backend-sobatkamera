@@ -7,6 +7,7 @@ import {
   clearCart,
   checkoutCart,
 } from "../services/cart.service.js";
+import { checkoutCartSchema } from "../models/cart.model.js";
 import { parseBuyerLocation } from "../utils/geo.js";
 import { response } from "../utils/response.js";
 import { sendServiceError } from "../utils/serviceError.js";
@@ -73,12 +74,7 @@ export const clearCartController = async (req: Request, res: Response) => {
 // POST: Checkout selected cart items
 export const checkoutCartController = async (req: Request, res: Response) => {
   try {
-    const { items, payment_method, shipping_address, buyer_location } = req.body;
-
-    const result = await checkoutCart(
-      { items, payment_method, shipping_address, buyer_location },
-      req.user!.userId
-    );
+    const result = await checkoutCart(checkoutCartSchema.parse(req.body), req.user!.userId);
 
     return response.success(res, result, "Checkout successful", 201);
   } catch (error) {

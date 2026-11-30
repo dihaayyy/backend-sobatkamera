@@ -1,8 +1,19 @@
 import { z } from "zod";
-import { PAYMENT_METHODS } from "../utils/payment.js";
+import {
+  ONLINE_PAYMENT_METHOD,
+  PAY_AT_STORE_METHOD,
+  PAYMENT_METHODS,
+} from "../utils/payment.js";
 
+// Checkout keranjang: COD kurir dicek lagi di service (hanya untuk paket kurir)
 export const paymentMethodSchema = z.enum(PAYMENT_METHODS, {
   error: () => `Payment method must be one of: ${PAYMENT_METHODS.join(", ")}`,
+});
+
+// Pesan langsung (sewa / beli ambil di toko): tidak ada kurir, jadi tidak ada COD kurir
+const STORE_PAYMENT_METHODS = [ONLINE_PAYMENT_METHOD, PAY_AT_STORE_METHOD] as const;
+export const storePaymentMethodSchema = z.enum(STORE_PAYMENT_METHODS, {
+  error: () => `Payment method must be one of: ${STORE_PAYMENT_METHODS.join(", ")}`,
 });
 
 export const lockedPaymentMethodSchema = z

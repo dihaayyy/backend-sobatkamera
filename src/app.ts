@@ -18,7 +18,14 @@ app.use(helmet());
 app.use(cors(corsOptions));
 
 app.use(morgan("dev"));
-app.use(express.json({ limit: BODY_LIMIT }));
+app.use(
+  express.json({
+    limit: BODY_LIMIT,
+    verify: (req, _res, buf) => {
+      (req as express.Request).rawBody = buf;
+    },
+  })
+);
 app.use(express.urlencoded({ extended: true, limit: BODY_LIMIT }));
 
 if (process.env.VERCEL) {

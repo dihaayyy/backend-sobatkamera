@@ -1,6 +1,7 @@
 import prisma from "../config/prisma.js";
 import { NotFoundError } from "../errors/AppError.js";
 import { buyerOrderProductSelect } from "./product.service.js";
+import { saleShipmentSelect } from "./selects.js";
 
 export type OrderType = "sewa" | "beli";
 
@@ -35,7 +36,19 @@ export const getMyOrderDetail = async (
         })
       : await prisma.saleTransaction.findUnique({
           where: { sale_transaction_id: id },
-          include: orderInclude,
+          include: {
+            ...orderInclude,
+            shipment: {
+              select: {
+                ...saleShipmentSelect,
+                // Riwayat pelacakan paket
+                events: {
+                  select: { event_id: true, status: true, description: true, occurred_at: true },
+                  orderBy: { occurred_at: "asc" as const },
+                },
+              },
+            },
+          },
         });
 
   if (!order || order.user_id !== userId) {
