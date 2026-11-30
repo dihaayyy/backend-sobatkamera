@@ -16,6 +16,7 @@ import storeRoutes from "./store.routes.js";
 import uploadRoutes from "./upload.routes.js";
 import paymentRoutes from "./payment.routes.js";
 import internalRoutes from "./internal.routes.js";
+import shippingRoutes from "./shipping.routes.js";
 
 
 const router = Router();
@@ -37,6 +38,7 @@ router.use("/stores", storeRoutes);
 router.use("/uploads", uploadRoutes);
 router.use("/payments", paymentRoutes);
 router.use("/internal", internalRoutes);
+router.use("/shipping", shippingRoutes);
 
 
 export default router;

@@ -12,7 +12,17 @@ import type {
   UpdateCartItemInput,
 } from "../models/cart.model.js";
 import { rentalReach, type Coordinates } from "../utils/geo.js";
-import { isOnlinePayment, rentalAmountDue } from "../utils/payment.js";
+import {
+  PAY_AT_STORE_METHOD,
+  isCodCourier,
+  isOnlinePayment,
+  rentalAmountDue,
+} from "../utils/payment.js";
+import {
+  insertShipment,
+  planCourierPackages,
+  shippingStoreSelect,
+} from "./shipping.service.js";
 import {
   assertPaymentMethodAvailable,
   createPaymentForOrders,
@@ -262,7 +272,13 @@ export const checkoutCart = async (data: CheckoutCartInput, userId: string) => {
   const cartItems = await prisma.cartItem.findMany({
     where: { cart_item_id: { in: cartItemIds }, user_id: userId },
     include: {
-      product: { include: { owner: { select: { store: { select: storeLocationSelect } } } } },
+      product: {
+        include: {
+          owner: {
+            select: { store: { select: { ...storeLocationSelect, ...shippingStoreSelect } } },
+          },
+        },
+      },
     },
   });
 
@@ -307,11 +323,37 @@ export const checkoutCart = async (data: CheckoutCartInput, userId: string) => {
     });
   }
 
-  const hasPurchase = cartItems.some((item) => item.mode === "beli");
-  if (hasPurchase && !data.shipping_address) {
-    throw new BadRequestError("Shipping address is required for purchased items");
+  const purchases = cartItems.filter((item) => item.mode === "beli");
+  const hasRental = cartItems.length > purchases.length;
+  const byCourier = purchases.length > 0 && (data.shipping_method ?? "PICKUP") === "COURIER";
+
+  // Kombinasi pengiriman & pembayaran yang masuk akal
+  if (isCodCourier(data.payment_method)) {
+    if (!byCourier) {
+      throw new BadRequestError("COD is only available for courier delivery");
+    }
+    if (hasRental) {
+      throw new BadRequestError(
+        "COD cannot be combined with rentals. Check out rentals separately"
+      );
+    }
+  }
+  if (byCourier && data.payment_method === PAY_AT_STORE_METHOD) {
+    throw new BadRequestError(
+      "Pay at the store is only available for store pickup. Choose online payment or COD"
+    );
   }
   assertPaymentMethodAvailable(data.payment_method);
+
+  // Ongkir dihitung ulang dari agregator sebelum transaksi database
+  const packages = byCourier
+    ? await planCourierPackages(purchases, {
+        couriers: data.couriers,
+        postalCode: data.shipping_postal_code!, // wajib untuk kurir (cart.model)
+        location: data.buyer_location,
+        paymentMethod: data.payment_method,
+      })
+    : [];
 
   const ordered = [...cartItems].sort((a, b) =>
     a.product_id < b.product_id ? -1 : a.product_id > b.product_id ? 1 : 0
@@ -321,6 +363,19 @@ export const checkoutCart = async (data: CheckoutCartInput, userId: string) => {
     async (tx) => {
       const rentals: Awaited<ReturnType<typeof insertRental>>[] = [];
       const sales: Awaited<ReturnType<typeof insertSale>>[] = [];
+
+      // Satu paket per toko; setiap item beli ditautkan ke paket tokonya
+      const shipmentByItem = new Map<string, string>();
+      for (const plan of packages) {
+        const shipment = await insertShipment(tx, plan, {
+          buyerId: userId,
+          address: data.shipping_address!,
+          postalCode: data.shipping_postal_code!,
+          location: data.buyer_location,
+          isCod: isCodCourier(data.payment_method),
+        });
+        for (const id of plan.cartItemIds) shipmentByItem.set(id, shipment.shipment_id);
+      }
 
       for (const item of ordered) {
         await withProductName(item.product.nama_kamera, async () => {
@@ -342,7 +397,9 @@ export const checkoutCart = async (data: CheckoutCartInput, userId: string) => {
                 product: item.product,
                 userId,
                 paymentMethod: data.payment_method,
-                shippingAddress: data.shipping_address,
+                // Ambil di toko tidak butuh alamat
+                shippingAddress: byCourier ? data.shipping_address : null,
+                shipmentId: shipmentByItem.get(item.cart_item_id) ?? null,
               })
             );
           }
@@ -366,13 +423,15 @@ export const checkoutCart = async (data: CheckoutCartInput, userId: string) => {
   for (const sale of sales) await afterSaleCreated(sale);
   await invalidateProductCache(); // stok jual & jadwal sewa berubah
 
+  const shippingTotal = packages.reduce((sum, plan) => sum + plan.rate.price, 0);
   const totalDue =
     rentals.reduce((sum, rental) => sum + Number(rentalAmountDue(rental)), 0) +
-    sales.reduce((sum, sale) => sum + Number(sale.total_harga), 0);
+    sales.reduce((sum, sale) => sum + Number(sale.total_harga), 0) +
+    shippingTotal;
 
   const payment = paymentId
     ? { payment_id: paymentId, invoice_url: await startOnlinePayment(paymentId) }
     : null;
 
-  return { rentals, sales, total_due: totalDue, payment };
+  return { rentals, sales, shipping_total: shippingTotal, total_due: totalDue, payment };
 };

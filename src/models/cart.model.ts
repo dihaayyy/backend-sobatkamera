@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { buyerLocationSchema } from "./geo.model.js";
 import { paymentMethodSchema } from "./payment.model.js";
+import { courierChoiceSchema, postalCodeSchema } from "./shipping.model.js";
 
 // Schema for adding a product to the cart
 export const addToCartSchema = z
@@ -62,12 +63,27 @@ export const checkoutCartSchema = z
       .min(1, "Select at least one item to checkout")
       .max(MAX_CHECKOUT_ITEMS, `At most ${MAX_CHECKOUT_ITEMS} items per checkout`),
     payment_method: paymentMethodSchema,
+    // Khusus item beli: ambil di toko (default) atau kirim via kurir
+    shipping_method: z.enum(["PICKUP", "COURIER"]).default("PICKUP"),
     shipping_address: z
       .string()
+      .trim()
       .min(10, "Shipping address must be at least 10 characters")
       .optional(),
+    shipping_postal_code: postalCodeSchema.optional(),
+    // Pilihan kurir per toko (satu paket per toko); harga dicek ulang di server
+    couriers: z.array(courierChoiceSchema).max(MAX_CHECKOUT_ITEMS).optional(),
     buyer_location: buyerLocationSchema.optional(),
   })
+  .refine(
+    (data) =>
+      data.shipping_method !== "COURIER" ||
+      (data.shipping_address !== undefined && data.shipping_postal_code !== undefined),
+    {
+      message: "Shipping address and postal code are required for courier delivery",
+      path: ["shipping_address"],
+    }
+  )
   .refine(
     (data) => new Set(data.items.map((item) => item.cart_item_id)).size === data.items.length,
     { message: "Each cart item can only be checked out once", path: ["items"] }
@@ -86,4 +102,4 @@ export const wishlistQuerySchema = z.object({
 
 export type AddToCartInput = z.infer<typeof addToCartSchema>;
 export type UpdateCartItemInput = z.infer<typeof updateCartItemSchema>;
-export type CheckoutCartInput = z.infer<typeof checkoutCartSchema>;
+export type CheckoutCartInput = z.input<typeof checkoutCartSchema>;

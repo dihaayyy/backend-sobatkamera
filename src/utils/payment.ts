@@ -7,14 +7,24 @@ export const PAYMENT_DEADLINE_HOURS = 24;
 export const PAYMENT_EXPIRY_CHECK_MINUTES = 5;
 
 export const ONLINE_PAYMENT_METHOD = "xendit";
-export const PAYMENT_METHODS = [ONLINE_PAYMENT_METHOD, "bayar_di_tempat"] as const;
+export const PAY_AT_STORE_METHOD = "bayar_di_tempat"; // bayar langsung ke toko saat ambil barang
+export const COD_COURIER_METHOD = "cod_kurir"; // bayar ke kurir saat paket sampai
+export const PAYMENT_METHODS = [
+  ONLINE_PAYMENT_METHOD,
+  PAY_AT_STORE_METHOD,
+  COD_COURIER_METHOD,
+] as const;
 
 // Dibayar lewat halaman Xendit dan ditandai lunas otomatis, bukan oleh penjual
 export const isOnlinePayment = (paymentMethod?: string | null) =>
   paymentMethod === ONLINE_PAYMENT_METHOD;
 
+// Lunas setelah dana COD diteruskan agregator, bukan ditandai penjual
+export const isCodCourier = (paymentMethod?: string | null) =>
+  paymentMethod === COD_COURIER_METHOD;
+
 // Metode yang dibayar saat serah terima, jadi tidak punya tenggat pembayaran
-const PAY_ON_DELIVERY_METHODS = ["bayar_di_tempat"];
+const PAY_ON_DELIVERY_METHODS: string[] = [PAY_AT_STORE_METHOD, COD_COURIER_METHOD];
 
 export const getPaymentDeadline = (paymentMethod?: string | null) => {
   if (paymentMethod && PAY_ON_DELIVERY_METHODS.includes(paymentMethod)) {

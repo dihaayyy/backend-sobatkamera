@@ -6,6 +6,7 @@
   "scripts": {
     "test": "echo \"Error: no test specified\" && exit 1",
     "test:concurrency": "tsx --env-file=.env --env-file=.env.test --test tests/concurrency.test.ts",
+    "test:shipping": "tsx --env-file=.env --env-file=.env.test --test tests/shipping.test.ts",
     "test:db:migrate": "node --env-file=.env.test node_modules/prisma/build/index.js migrate deploy",
     "dev": "tsx watch server.ts",
     "worker": "tsx watch worker.ts",

@@ -37,6 +37,11 @@ const storeFields = {
     .min(10, "Address must be at least 10 characters")
     .max(255, "Address must be at most 255 characters")
     .optional(),
+  kode_pos: z
+    .string()
+    .trim()
+    .regex(/^\d{5}$/, "Postal code must be 5 digits")
+    .optional(),
   deskripsi: z
     .string()
     .trim()
@@ -104,6 +109,7 @@ export const updateStoreSchema = z
     radius_sewa_km: storeFields.radius_sewa_km.optional(),
     // null = kosongkan field opsional
     alamat: storeFields.alamat.nullable(),
+    kode_pos: storeFields.kode_pos.nullable(),
     deskripsi: storeFields.deskripsi.nullable(),
     no_whatsapp: storeFields.no_whatsapp.nullable(),
   })

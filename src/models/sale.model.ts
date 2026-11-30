@@ -1,10 +1,11 @@
 import { z } from "zod";
-import { lockedPaymentMethodSchema, paymentMethodSchema } from "./payment.model.js";
+import { lockedPaymentMethodSchema, storePaymentMethodSchema } from "./payment.model.js";
 
-// Schema for creating a sale transaction
+// Schema for creating a sale transaction (pesan langsung = ambil di toko;
+// pengiriman kurir lewat checkout keranjang)
 export const createSaleSchema = z.object({
   product_id: z.string().min(1, "Product ID is required"),
-  payment_method: paymentMethodSchema,
+  payment_method: storePaymentMethodSchema,
   shipping_address: z.string().min(10, "Shipping address must be at least 10 characters").optional()
 });
 

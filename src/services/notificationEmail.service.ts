@@ -1,4 +1,4 @@
-import type { FulfillmentStatus } from "@prisma/client";
+import type { FulfillmentStatus, ShippingStatus } from "@prisma/client";
 import prisma from "../config/prisma.js";
 import type { NotificationEmailContent } from "../config/mailer.js";
 
@@ -7,6 +7,16 @@ const ORDER_STATUS_LABEL: Record<FulfillmentStatus, string> = {
   siap_diambil: "siap diambil di toko",
   diantar: "sedang diantar",
   sampai: "sudah sampai",
+};
+
+const SHIPPING_STATUS_LABEL: Record<ShippingStatus, string> = {
+  awaiting_confirmation: "menunggu diterima toko",
+  booked: "sudah diterima toko dan menunggu dijemput kurir",
+  picked_up: "sudah dijemput kurir",
+  in_transit: "dalam perjalanan",
+  delivered: "sudah sampai",
+  returned: "dikembalikan ke toko",
+  cancelled: "dibatalkan",
 };
 
 const formatRupiah = (value: unknown) =>
@@ -151,6 +161,62 @@ export const buildNotificationEmail = async (notificationId: string) => {
       };
       cta = frontendCta("Perbaiki produk", `/store/products/${notification.product_id}/edit`);
       break;
+    case "product_pending_review":
+      content = {
+        subject: `${product} menunggu verifikasi`,
+        heading: notification.note ? "Produk diajukan ulang" : "Produk baru menunggu verifikasi",
+        paragraphs: [
+          greeting,
+          notification.note
+            ? `Penjual memperbarui ${product} dan mengajukannya ulang untuk diverifikasi.`
+            : `Ada produk baru, ${product}, yang perlu diverifikasi sebelum tampil di katalog.`,
+        ],
+      };
+      cta = frontendCta("Buka verifikasi produk", "/admin/products");
+      break;
+    case "new_order":
+      content = {
+        subject: `Pesanan ${kind} baru: ${product}`,
+        heading: `Ada pesanan ${kind} baru di tokomu`,
+        paragraphs: [
+          greeting,
+          `Pelanggan memesan ${product}${
+            notification.amount ? ` dengan total ${formatRupiah(notification.amount)}` : ""
+          }.`,
+          notification.deadline
+            ? `Pembeli memilih bayar online dan punya waktu sampai ${formatDateTime(notification.deadline)} WIB. Terima pesanan setelah pembayaran lunas.`
+            : "Pembeli akan membayar saat mengambil barang di toko. Konfirmasi pesanannya dari dashboard toko.",
+        ],
+      };
+      cta = frontendCta(
+        "Lihat pesanan",
+        `/store/orders${notification.transaction_type === "beli" ? "?type=beli" : ""}`
+      );
+      break;
+    case "shipping_update": {
+      const status = notification.shipping_status
+        ? SHIPPING_STATUS_LABEL[notification.shipping_status]
+        : "diperbarui";
+      const resi = notification.note ? ` (resi ${notification.note})` : "";
+      content = {
+        subject: `Paket ${product} ${status}`,
+        heading: `Paket ${status}`,
+        paragraphs: [
+          greeting,
+          `Paket berisi ${product}${resi} ${status}.`,
+          ...(notification.shipping_status === "returned"
+            ? ["Pesanan dibatalkan dan stok dikembalikan ke toko. Kalau kamu sudah membayar online, hubungi toko untuk pengembalian dana."]
+            : []),
+        ],
+      };
+      cta = frontendCta(
+        "Lacak paket",
+        notification.sale_transaction_id
+          ? `/orders/beli/${notification.sale_transaction_id}`
+          : "/orders?type=beli"
+      );
+      break;
+    }
     case "rental_deadline":
       content = {
         subject: `Pengingat: kembalikan ${product}`,

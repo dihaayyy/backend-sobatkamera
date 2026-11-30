@@ -13,7 +13,9 @@ import {
   NotFoundError,
 } from "../errors/AppError.js";
 import type { CreateSaleInput, UpdateSaleInput } from "../models/sale.model.js";
-import { getPaymentDeadline, isOnlinePayment } from "../utils/payment.js";
+import { getPaymentDeadline, isCodCourier, isOnlinePayment } from "../utils/payment.js";
+import { cancelActiveSales } from "./saleCancellation.service.js";
+import { cancelPackage, completePackage, confirmPackage } from "./shipping.service.js";
 import {
   assertPaymentMethodAvailable,
   createPaymentForOrders,
@@ -30,13 +32,22 @@ import {
 } from "./notification.service.js";
 import { invalidateProductCache } from "./productCache.service.js";
 import { buyerOrderProductSelect } from "./product.service.js";
-import { transactionDetailInclude, userContactSelect } from "./selects.js";
+import {
+  saleShipmentSelect,
+  transactionDetailInclude,
+  userContactSelect,
+} from "./selects.js";
 import {
   assertAccess,
   canAccessTransaction,
   canCancelTransaction,
+  isAdminActor,
   isSelfOrAdmin,
 } from "../utils/access.js";
+
+// Pesanan kurir: status pengiriman diperbarui otomatis dari agregator
+const COURIER_FULFILLMENT_MESSAGE =
+  "Courier deliveries are updated automatically from the courier's tracking";
 
 export interface SaleFilters {
   page?: number | string;
@@ -116,7 +127,7 @@ export const getAllSales = async (filters: SaleFilters = {}) => {
 export const getSaleById = async (id: string) => {
   const sale = await prisma.saleTransaction.findUnique({
     where: { sale_transaction_id: id },
-    include: transactionDetailInclude,
+    include: { ...transactionDetailInclude, shipment: { select: saleShipmentSelect } },
   });
 
   if (!sale) {
@@ -160,6 +171,7 @@ export const insertSale = async (
     userId: string;
     paymentMethod?: string | null;
     shippingAddress?: string | null;
+    shipmentId?: string | null; // paket kurir; kosong = ambil di toko
   },
 ) => {
   const { product, userId } = params;
@@ -180,7 +192,9 @@ export const insertSale = async (
       user_id: userId,
       total_harga: product.harga_jual!, // sudah dicek tidak null di assertPurchasable
       payment_method: params.paymentMethod || null,
+      shipping_method: params.shipmentId ? "COURIER" : "PICKUP",
       shipping_address: params.shippingAddress || null,
+      shipment_id: params.shipmentId ?? null,
       payment_deadline: paymentDeadline,
       status: "pending",
     },
@@ -202,6 +216,19 @@ export const insertSale = async (
       tx,
     );
   }
+
+  await createNotification(
+    {
+      user_id: product.owner_id,
+      product_id: sale.product_id,
+      type: "new_order",
+      transaction_type: "beli",
+      amount: sale.total_harga,
+      deadline: paymentDeadline,
+      sale_transaction_id: sale.sale_transaction_id,
+    },
+    tx,
+  );
 
   return sale;
 };
@@ -277,6 +304,12 @@ export const updateSale = async (
     throw new ForbiddenError("Cannot update completed or cancelled sale");
   }
 
+  if (sale.shipment_id && saleData.shipping_address !== undefined) {
+    throw new BadRequestError(
+      "The address of a courier delivery cannot be changed. Cancel and order again instead",
+    );
+  }
+
   return prisma.saleTransaction.update({
     where: { sale_transaction_id: id },
     data: saleData,
@@ -311,7 +344,12 @@ export const cancelSale = async (
     "Orders can only be cancelled by the buyer before the store confirms them",
   );
 
-  await cancelSaleTransaction(id, sale.product_id, sale.payment_id);
+  if (sale.shipment_id) {
+    const byBuyer = sale.user_id === userId && !isAdminActor({ userId, role: userRole });
+    await cancelPackage(sale.shipment_id, { notifyBuyer: !byBuyer });
+  } else {
+    await cancelSaleTransaction(id, sale.product_id, sale.payment_id);
+  }
 
   return prisma.saleTransaction.findUniqueOrThrow({
     where: { sale_transaction_id: id },
@@ -324,29 +362,12 @@ const cancelSaleTransaction = async (
   paymentId: string | null
 ) => {
   await prisma.$transaction(async (tx) => {
-    // Soft cancel (status "cancelled"), sama seperti pembatalan otomatis, supaya pesanan
-    // tetap ada di riwayat pembeli. Update bersyarat: kalau ada permintaan batal lain
-    // yang lebih cepat, count = 0 dan stok tidak dikembalikan dua kali.
-    const { count } = await tx.saleTransaction.updateMany({
-      where: {
-        sale_transaction_id: id,
-        status: { notIn: ["completed", "cancelled"] },
-      },
-      data: { status: "cancelled" },
-    });
-    if (count === 0) {
+    const cancelled = await cancelActiveSales(tx, [
+      { sale_transaction_id: id, product_id: productId },
+    ]);
+    if (cancelled.length === 0) {
       throw new ForbiddenError("Sale is already completed or cancelled");
     }
-
-    // increment dihitung oleh database (stok_jual = stok_jual + 1), bukan dari nilai
-    // yang dibaca di awal fungsi, supaya tidak menimpa perubahan stok yang terjadi di antaranya
-    await tx.product.update({
-      where: { product_id: productId },
-      data: { stok_jual: { increment: 1 } },
-    });
-
-    // Pengingat "segera bayar" tidak relevan lagi
-    await resolvePaymentNotifications({ sale_transaction_id: id }, tx);
   });
 
   await cancelPaymentExpiry("sale", id);
@@ -381,6 +402,7 @@ export const getUserSales = async (
       where,
       include: {
         product: { select: buyerOrderProductSelect },
+        shipment: { select: saleShipmentSelect },
       },
       orderBy: { created_at: "desc" },
       skip,
@@ -416,6 +438,7 @@ export const getOwnerSales = async (
             harga_jual: true,
           },
         },
+        shipment: { select: saleShipmentSelect },
       },
       orderBy: { created_at: "desc" },
       skip,
@@ -433,6 +456,10 @@ export const updateSaleFulfillmentStatus = async (
   fulfillmentStatus: FulfillmentStatus,
 ) => {
   const sale = await findSaleOrThrow(id);
+
+  if (sale.shipment_id) {
+    throw new BadRequestError(COURIER_FULFILLMENT_MESSAGE);
+  }
 
   if (sale.status !== "confirmed") {
     throw new BadRequestError(
@@ -485,6 +512,12 @@ export const markSaleAsPaid = async (id: string) => {
     throw new BadRequestError("Online payments are confirmed automatically by Xendit");
   }
 
+  if (isCodCourier(sale.payment_method)) {
+    throw new BadRequestError(
+      "COD orders are marked as paid automatically once the courier remits the payment",
+    );
+  }
+
   const paidSale = await prisma.$transaction(async (tx) => {
     const updatedSale = await tx.saleTransaction.update({
       where: { sale_transaction_id: id },
@@ -507,6 +540,13 @@ export const updateSaleStatus = async (
   status: TransactionStatus,
 ) => {
   const sale = await findSaleOrThrow(id);
+
+  if (sale.shipment_id && status !== "pending") {
+    if (status === "confirmed") await confirmPackage(sale.shipment_id);
+    else if (status === "cancelled") await cancelPackage(sale.shipment_id, { notifyBuyer: true });
+    else await completePackage(sale.shipment_id);
+    return getSaleById(id);
+  }
 
   if (status === "confirmed" && sale.payment_deadline && !sale.paid_at) {
     throw new BadRequestError(

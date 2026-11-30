@@ -315,6 +315,19 @@ export const insertRental = async (
     );
   }
 
+  await createNotification(
+    {
+      user_id: product.owner_id,
+      product_id: rental.product_id,
+      type: "new_order",
+      transaction_type: "sewa",
+      amount: rentalAmountDue(rental),
+      deadline: paymentDeadline,
+      rental_transaction_id: rental.rental_transaction_id,
+    },
+    tx,
+  );
+
   return rental;
 };
 

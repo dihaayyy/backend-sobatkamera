@@ -156,6 +156,29 @@ export const rescheduleRentalReminder = async (
   await scheduleRentalReminder(rentalId, tanggalSelesai);
 };
 
+export const enqueueShipmentEvent = async (eventId: string) => {
+  if (isInlineQueue || !isRedisReady()) return false;
+  const queue = getQueue(QUEUE_NAMES.shippingUpdate);
+  if (!queue) return false;
+  try {
+    await queue.add(
+      "apply",
+      { eventId },
+      {
+        jobId: `shipevt-${eventId.replace(/:/g, "_")}`,
+        attempts: 8,
+        backoff: { type: "exponential", delay: 5_000 },
+        removeOnComplete: { age: 24 * 60 * 60, count: 1000 },
+        removeOnFail: { age: WEEK_SECONDS },
+      } satisfies JobsOptions
+    );
+    return true;
+  } catch (error) {
+    console.error(`[queue] shipment event ${eventId} failed:`, (error as Error).message);
+    return false;
+  }
+};
+
 // ---- Diagnostik ----
 
 // Peringatan di log server kalau belum ada worker yang mengambil job

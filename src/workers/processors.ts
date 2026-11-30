@@ -8,7 +8,9 @@ import type {
   EmailJob,
   PaymentExpiryJob,
   RentalReminderJob,
+  ShippingUpdateJob,
 } from "../queues/queues.js";
+import { processShipmentEvent } from "../services/shipping.service.js";
 import { buildNotificationEmail } from "../services/notificationEmail.service.js";
 import {
   expireOverduePayments,
@@ -65,4 +67,11 @@ export const processPaymentExpiry = async (job: Job) => {
 export const processRentalReminder = async (job: Job) => {
   const { data } = job as unknown as RentalReminderJob;
   return sendRentalDeadlineReminder(data.rentalId);
+};
+
+// queue "shipping-update"
+export const processShippingUpdate = async (job: Job) => {
+  const { data } = job as unknown as ShippingUpdateJob;
+  const result = await processShipmentEvent(data.eventId);
+  return result ?? { skipped: true };
 };

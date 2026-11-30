@@ -30,6 +30,8 @@ model User {
   sellerConversations   Conversation[]      @relation("ConversationSeller")
   messages              Message[]
   payments              Payment[]
+  shipmentsAsBuyer      Shipment[]          @relation("ShipmentBuyer")
+  shipmentsAsSeller     Shipment[]          @relation("ShipmentSeller")
 }
 
 model Payment {
@@ -64,6 +66,11 @@ model Product {
   stok_jual             Int
   harga_sewa_per_hari   Decimal?
   harga_jual            Decimal?
+  // Untuk hitung ongkir produk jual (dimensi opsional)
+  berat_gram            Int                         @default(1000)
+  panjang_cm            Int?
+  lebar_cm              Int?
+  tinggi_cm             Int?
   status                ProductVerificationStatus   @default(pending_verification)
   rejection_reason      String?
   created_at            DateTime                    @default(now())
@@ -122,9 +129,10 @@ model RentalTransaction {
 model SaleTransaction {
   sale_transaction_id   String             @id @default(cuid())
   total_harga           Decimal 
-  payment_method        String?
+  payment_method        String?             // xendit | bayar_di_tempat | cod_kurir
+  shipping_method       ShippingMethod      @default(PICKUP)
   shipping_address      String?
-  payment_deadline      DateTime?           // null untuk bayar di tempat
+  payment_deadline      DateTime?           // null untuk bayar di tempat & COD kurir
   paid_at               DateTime?
   status                TransactionStatus   @default(pending)
   fulfillment_status    FulfillmentStatus   @default(diproses)
@@ -132,6 +140,10 @@ model SaleTransaction {
 
   notifications         Notification[]
   complaints            Complaint[]
+
+  // Paket kiriman kurir (satu paket per toko per checkout) - null untuk ambil di toko
+  shipment   Shipment? @relation(fields: [shipment_id], references: [shipment_id], onDelete: SetNull)
+  shipment_id String?
 
   // Relasi: Transaksi milik satu User (pembeli)
   user    User    @relation(fields: [user_id], references: [user_id])
@@ -149,6 +161,57 @@ model SaleTransaction {
   @@index([product_id, status])
   @@index([status, payment_deadline])
   @@index([payment_id])
+  @@index([shipment_id])
+}
+
+model Shipment {
+  shipment_id           String          @id @default(cuid())
+  provider              String          // "mock" (simulasi) - nanti mis. "biteship"
+  provider_order_id     String?         @unique
+  courier_code          String          // mis. "jne"
+  courier_name          String          // mis. "JNE"
+  courier_service       String          // mis. "REG"
+  courier_service_name  String
+  etd                   String?         // estimasi, mis. "2-3 hari"
+  shipping_cost         Decimal
+  weight_gram           Int
+  is_cod                Boolean         @default(false)
+  cod_amount            Decimal?        // harga barang + ongkir, ditagih kurir ke pembeli
+  cod_remitted_at       DateTime?       // dana COD sudah diteruskan agregator
+  destination_address   String
+  destination_postal_code String
+  destination_latitude  Float?
+  destination_longitude Float?
+  tracking_number       String?         @unique
+  status                ShippingStatus  @default(awaiting_confirmation)
+  created_at            DateTime        @default(now())
+  updated_at            DateTime        @updatedAt
+
+  buyer                 User            @relation("ShipmentBuyer", fields: [buyer_id], references: [user_id], onDelete: Cascade)
+  buyer_id              String
+  seller                User            @relation("ShipmentSeller", fields: [seller_id], references: [user_id], onDelete: Cascade)
+  seller_id             String
+
+  sales                 SaleTransaction[]
+  events                ShipmentEvent[]
+
+  @@index([buyer_id, created_at])
+  @@index([seller_id, created_at])
+}
+
+model ShipmentEvent {
+  event_id              String          @id
+  status                String          // picked_up | in_transit | delivered | returned | cod_remitted
+  description           String?
+  occurred_at           DateTime
+  received_at           DateTime        @default(now())
+  processed_at          DateTime?
+  payload               Json
+
+  shipment              Shipment        @relation(fields: [shipment_id], references: [shipment_id], onDelete: Cascade)
+  shipment_id           String
+
+  @@index([shipment_id, occurred_at])
 }
 
 model Review {
@@ -175,6 +238,7 @@ model Notification {
   amount                Decimal?            // untuk tenggat pembayaran
   rating                Int?                // untuk type "review_received"
   note                  String?             // ringkasan, mis. masalah pada "complaint_received"
+  shipping_status       ShippingStatus?     // untuk type "shipping_update"
   is_read               Boolean             @default(false)
   created_at            DateTime            @default(now())
 
@@ -297,6 +361,7 @@ model Store {
   longitude       Float?
   radius_sewa_km  Int       @default(25)   // pembeli di luar radius ini tidak bisa menyewa
   alamat        String?                    // alamat pengambilan barang ("siap diambil di toko")
+  kode_pos      String?                    // asal pengiriman kurir (bersama latitude/longitude)
   deskripsi     String?
   no_whatsapp   String?
   is_active     Boolean   @default(true)   // admin bisa menonaktifkan toko bermasalah
@@ -360,6 +425,24 @@ enum NotificationType {
   complaint_received // untuk penjual: ada komplain atas pesanan produknya
   product_published  // untuk penjual: produknya lolos verifikasi admin
   product_rejected   // untuk penjual: produknya ditolak admin (alasan di "note")
+  product_pending_review // untuk admin: ada produk baru/diajukan ulang yang menunggu verifikasi
+  new_order          // untuk penjual: ada pesanan sewa/beli baru di tokonya
+  shipping_update    // untuk pembeli: status paket kurir berubah (resi, dikirim, sampai, retur)
+}
+
+enum ShippingMethod {
+  PICKUP    // ambil di toko
+  COURIER   // dikirim lewat kurir (agregator)
+}
+
+enum ShippingStatus {
+  awaiting_confirmation // menunggu toko menerima paket
+  booked                // toko menerima, resi sudah dibuat
+  picked_up
+  in_transit
+  delivered
+  returned              // gagal kirim / COD ditolak, kembali ke toko
+  cancelled             // dibatalkan sebelum dijemput kurir
 }
 
 enum ComplaintStatus {

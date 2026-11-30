@@ -15,6 +15,21 @@ import type { Prisma } from "@prisma/client";
 import { parseBuyerLocation } from "../utils/geo.js";
 import type { UpdateProductStatusInput } from "../models/product.model.js";
 
+const DIMENSION_FIELDS = ["panjang_cm", "lebar_cm", "tinggi_cm"] as const;
+
+// Berat & dimensi untuk ongkir (sudah divalidasi zod)
+// null = kosongkan dimensi
+const shippingFieldsOf = (body: Record<string, unknown>) => {
+  const fields: { berat_gram?: number } & Partial<
+    Record<(typeof DIMENSION_FIELDS)[number], number | null>
+  > = {};
+  if (typeof body.berat_gram === "number") fields.berat_gram = body.berat_gram;
+  for (const field of DIMENSION_FIELDS) {
+    if (body[field] !== undefined) fields[field] = body[field] as number | null;
+  }
+  return fields;
+};
+
 // GET: Get all products with filtering and pagination
 export const getAllProductsController = async (req: Request, res: Response) => {
   try {
@@ -88,6 +103,7 @@ export const createProductController = async (req: Request, res: Response) => {
         ? parseFloat(harga_sewa_per_hari)
         : null,
       harga_jual: harga_jual ? parseFloat(harga_jual) : null,
+      ...shippingFieldsOf(req.body),
       owner_id,
     };
 
@@ -140,7 +156,7 @@ export const updateProductController = async (req: Request<{ id: string }>, res:
 
     const product = await updateProduct(
       id,
-      updateData,
+      { ...updateData, ...shippingFieldsOf(req.body) },
       new Date(req.body.expected_updated_at),
       userId,
       userRole

@@ -11,7 +11,10 @@ import {
 } from "./productCache.service.js";
 import { assertActiveStore, storeSummarySelect } from "./store.service.js";
 import { rentalReach, type Coordinates } from "../utils/geo.js";
-import { createNotification } from "./notification.service.js";
+import {
+  createNotification,
+  notifyAdminsProductPendingReview,
+} from "./notification.service.js";
 import type { UpdateProductStatusInput } from "../models/product.model.js";
 
 export interface ProductFilters {
@@ -40,6 +43,10 @@ export interface CreateProductData {
   stok_jual: number;
   harga_sewa_per_hari: number | null;
   harga_jual: number | null;
+  berat_gram?: number | null;
+  panjang_cm?: number | null;
+  lebar_cm?: number | null;
+  tinggi_cm?: number | null;
   owner_id: string;
 }
 
@@ -331,29 +338,40 @@ export const createProduct = async (productData: CreateProductData) => {
   // Hanya penjual dengan toko aktif yang boleh menambah produk
   await assertActiveStore(productData.owner_id);
 
-  const product = await prisma.product.create({
-    data: {
-      nama_kamera: productData.nama_kamera,
-      deskripsi: productData.deskripsi,
-      kategori: productData.kategori,
-      gambar: productData.gambar,
-      stok_sewa: productData.stok_sewa,
-      stok_jual: productData.stok_jual,
-      harga_sewa_per_hari: productData.harga_sewa_per_hari,
-      harga_jual: productData.harga_jual,
-      owner_id: productData.owner_id,
-      status: "pending_verification", // Default status
-    },
-    include: {
-      owner: {
-        select: {
-          user_id: true,
-          name: true,
-          fullname: true,
-          email: true,
+  const product = await prisma.$transaction(async (tx) => {
+    const created = await tx.product.create({
+      data: {
+        nama_kamera: productData.nama_kamera,
+        deskripsi: productData.deskripsi,
+        kategori: productData.kategori,
+        gambar: productData.gambar,
+        stok_sewa: productData.stok_sewa,
+        stok_jual: productData.stok_jual,
+        harga_sewa_per_hari: productData.harga_sewa_per_hari,
+        harga_jual: productData.harga_jual,
+        // Tidak diisi = default database (1 kg)
+        berat_gram: productData.berat_gram ?? undefined,
+        panjang_cm: productData.panjang_cm,
+        lebar_cm: productData.lebar_cm,
+        tinggi_cm: productData.tinggi_cm,
+        owner_id: productData.owner_id,
+        status: "pending_verification", // Default status
+      },
+      include: {
+        owner: {
+          select: {
+            user_id: true,
+            name: true,
+            fullname: true,
+            email: true,
+          },
         },
       },
-    },
+    });
+
+    // Admin perlu tahu ada produk baru yang menunggu verifikasi
+    await notifyAdminsProductPendingReview(created, false, tx);
+    return created;
   });
 
   // Belum tayang untuk publik, tapi daftar milik admin ikut berubah
@@ -412,6 +430,10 @@ export const updateProduct = async (
     throw new ConflictError(
       "Product has changed since you opened it. Reload to see the latest data."
     );
+  }
+
+  if (data.status === "pending_verification" && product.status !== "pending_verification") {
+    await notifyAdminsProductPendingReview(product, true);
   }
 
   const updatedProduct = await prisma.product.findUniqueOrThrow({

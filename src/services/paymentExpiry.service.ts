@@ -8,6 +8,7 @@ import {
 import { invalidateProductCache } from "./productCache.service.js";
 import { expireUnpaidPayment, refreshPaymentFromXendit } from "./payment.service.js";
 import { rentalAmountDue } from "../utils/payment.js";
+import { closeEmptyShipment } from "./shipping.service.js";
 
 const overdueWhere = (now: Date) => ({
   status: "pending" as const,
@@ -70,6 +71,12 @@ const expireSale = (sale: OverdueTransaction, now: Date) =>
     });
 
     await resolvePaymentNotifications({ sale_transaction_id: sale.id }, tx);
+
+    const { shipment_id } = await tx.saleTransaction.findUniqueOrThrow({
+      where: { sale_transaction_id: sale.id },
+      select: { shipment_id: true },
+    });
+    if (shipment_id) await closeEmptyShipment(tx, shipment_id);
 
     await createNotification(
       {

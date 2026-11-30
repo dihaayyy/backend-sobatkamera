@@ -27,8 +27,28 @@ const gambarSchema = z.url({
   error: "Image must be a valid https:// URL",
 });
 
+// Berat & dimensi paket untuk ongkir produk jual (berat default 1 kg di database)
+const beratSchema = z
+  .number()
+  .int("Weight must be a whole number of grams")
+  .min(1, "Weight must be at least 1 gram")
+  .max(50_000, "Weight must be at most 50 kg");
+const dimensiSchema = z
+  .number()
+  .int("Dimensions must be whole centimeters")
+  .min(1, "Dimensions must be at least 1 cm")
+  .max(200, "Dimensions must be at most 200 cm");
+
+const shippingFields = {
+  berat_gram: beratSchema.optional(),
+  panjang_cm: dimensiSchema.nullable().optional(),
+  lebar_cm: dimensiSchema.nullable().optional(),
+  tinggi_cm: dimensiSchema.nullable().optional(),
+};
+
 // Schema for creating a product
 export const createProductSchema = z.object({
+  ...shippingFields,
   nama_kamera: z.string().min(1, "Camera name is required"),
   deskripsi: z
     .string()
@@ -56,6 +76,7 @@ export const createProductSchema = z.object({
 
 // Schema for updating a product
 export const updateProductSchema = z.object({
+  ...shippingFields,
   nama_kamera: z.string().min(1, "Camera name is required").optional(),
   deskripsi: z
     .string()

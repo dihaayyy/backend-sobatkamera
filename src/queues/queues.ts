@@ -6,6 +6,7 @@ export const QUEUE_NAMES = {
   email: "email",
   paymentExpiry: "payment-expiry",
   rentalReminder: "rental-reminder",
+  shippingUpdate: "shipping-update",
 } as const;
 
 // ---- Bentuk data setiap job ----
@@ -21,6 +22,9 @@ export type PaymentExpiryJob =
   | { name: "sweep"; data: Record<string, never> };
 
 export type RentalReminderJob = { name: "remind"; data: { rentalId: string } };
+
+// Event webhook pengiriman yang sudah dicatat di tabel ShipmentEvent
+export type ShippingUpdateJob = { name: "apply"; data: { eventId: string } };
 
 // Queue dibuat saat pertama dipakai, supaya proses yang tidak menambah job
 // (atau saat Redis tidak dikonfigurasi) tidak membuka koneksi.
