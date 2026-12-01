@@ -145,6 +145,7 @@ type PurchasableProduct = Pick<
 export const assertPurchasable = (
   product: PurchasableProduct,
   userId: string,
+  quantity = 1,
 ) => {
   if (product.status !== "published") {
     throw new BadRequestError("Product is not available for sale");
@@ -152,6 +153,10 @@ export const assertPurchasable = (
 
   if (product.stok_jual <= 0) {
     throw new BadRequestError("Product is out of stock for sale");
+  }
+
+  if (product.stok_jual < quantity) {
+    throw new BadRequestError(`Only ${product.stok_jual} left in stock`);
   }
 
   if (!product.harga_jual) {
@@ -169,20 +174,24 @@ export const insertSale = async (
   params: {
     product: PurchasableProduct;
     userId: string;
+    quantity?: number; // default 1
     paymentMethod?: string | null;
     shippingAddress?: string | null;
     shipmentId?: string | null; // paket kurir; kosong = ambil di toko
   },
 ) => {
   const { product, userId } = params;
+  const quantity = params.quantity ?? 1;
   const paymentDeadline = getPaymentDeadline(params.paymentMethod);
 
   const { count } = await tx.product.updateMany({
-    where: { product_id: product.product_id, stok_jual: { gt: 0 } },
-    data: { stok_jual: { decrement: 1 } },
+    where: { product_id: product.product_id, stok_jual: { gte: quantity } },
+    data: { stok_jual: { decrement: quantity } },
   });
   if (count === 0) {
-    throw new ConflictError("Product is out of stock for sale");
+    throw new ConflictError(
+      quantity > 1 ? "Not enough stock left for this quantity" : "Product is out of stock for sale"
+    );
   }
 
   // Create sale transaction
@@ -190,7 +199,9 @@ export const insertSale = async (
     data: {
       product_id: product.product_id,
       user_id: userId,
-      total_harga: product.harga_jual!, // sudah dicek tidak null di assertPurchasable
+      quantity,
+      // harga_jual sudah dicek tidak null di assertPurchasable
+      total_harga: product.harga_jual!.mul(quantity),
       payment_method: params.paymentMethod || null,
       shipping_method: params.shipmentId ? "COURIER" : "PICKUP",
       shipping_address: params.shippingAddress || null,
@@ -348,7 +359,7 @@ export const cancelSale = async (
     const byBuyer = sale.user_id === userId && !isAdminActor({ userId, role: userRole });
     await cancelPackage(sale.shipment_id, { notifyBuyer: !byBuyer });
   } else {
-    await cancelSaleTransaction(id, sale.product_id, sale.payment_id);
+    await cancelSaleTransaction(sale);
   }
 
   return prisma.saleTransaction.findUniqueOrThrow({
@@ -356,22 +367,21 @@ export const cancelSale = async (
   });
 };
 
-const cancelSaleTransaction = async (
-  id: string,
-  productId: string,
-  paymentId: string | null
-) => {
+const cancelSaleTransaction = async (sale: {
+  sale_transaction_id: string;
+  product_id: string;
+  quantity: number;
+  payment_id: string | null;
+}) => {
   await prisma.$transaction(async (tx) => {
-    const cancelled = await cancelActiveSales(tx, [
-      { sale_transaction_id: id, product_id: productId },
-    ]);
+    const cancelled = await cancelActiveSales(tx, [sale]);
     if (cancelled.length === 0) {
       throw new ForbiddenError("Sale is already completed or cancelled");
     }
   });
 
-  await cancelPaymentExpiry("sale", id);
-  await expireUnpaidPayment(paymentId);
+  await cancelPaymentExpiry("sale", sale.sale_transaction_id);
+  await expireUnpaidPayment(sale.payment_id);
   await invalidateProductCache();
 };
 
@@ -560,7 +570,7 @@ export const updateSaleStatus = async (
   }
 
   if (status === "cancelled") {
-    await cancelSaleTransaction(id, sale.product_id, sale.payment_id);
+    await cancelSaleTransaction(sale);
   } else {
     const { count } = await prisma.saleTransaction.updateMany({
       where: {

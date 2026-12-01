@@ -3,7 +3,7 @@ import { resolvePaymentNotifications } from "./notification.service.js";
 
 export const cancelActiveSales = async (
   tx: Prisma.TransactionClient,
-  sales: { sale_transaction_id: string; product_id: string }[]
+  sales: { sale_transaction_id: string; product_id: string; quantity: number }[]
 ) => {
   const cancelled: string[] = [];
 
@@ -19,7 +19,7 @@ export const cancelActiveSales = async (
 
     await tx.product.update({
       where: { product_id: sale.product_id },
-      data: { stok_jual: { increment: 1 } },
+      data: { stok_jual: { increment: sale.quantity } },
     });
 
     // Pengingat "segera bayar" tidak relevan lagi

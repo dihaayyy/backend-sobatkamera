@@ -3,6 +3,15 @@ import { buyerLocationSchema } from "./geo.model.js";
 import { paymentMethodSchema } from "./payment.model.js";
 import { courierChoiceSchema, postalCodeSchema } from "./shipping.model.js";
 
+export const MAX_CART_QUANTITY = 99;
+
+// Jumlah unit, khusus beli (sewa selalu 1 unit per pesanan)
+const quantitySchema = z
+  .number()
+  .int("Quantity must be a whole number")
+  .min(1, "Quantity must be at least 1")
+  .max(MAX_CART_QUANTITY, `Quantity must be at most ${MAX_CART_QUANTITY}`);
+
 // Schema for adding a product to the cart
 export const addToCartSchema = z
   .object({
@@ -16,10 +25,17 @@ export const addToCartSchema = z
       .min(1, "Rental days must be at least 1")
       .max(90, "Rental days must be at most 90")
       .optional(),
+    // Ditambahkan ke jumlah yang sudah ada di keranjang (seperti marketplace pada umumnya)
+    quantity: quantitySchema.optional(),
+    replace_quantity: z.boolean().optional(),
   })
   .refine((data) => data.mode === "beli" || data.rental_days !== undefined, {
     message: "Rental days is required for rental items",
     path: ["rental_days"],
+  })
+  .refine((data) => data.mode === "beli" || data.quantity === undefined, {
+    message: "Only purchased items have a quantity",
+    path: ["quantity"],
   });
 
 export const updateCartItemSchema = z
@@ -35,10 +51,13 @@ export const updateCartItemSchema = z
       .min(1, "Rental days must be at least 1")
       .max(90, "Rental days must be at most 90")
       .optional(),
+    quantity: quantitySchema.optional(),
   })
-  .refine((data) => data.mode !== undefined || data.rental_days !== undefined, {
-    message: "Mode or rental days is required",
-  });
+  .refine(
+    (data) =>
+      data.mode !== undefined || data.rental_days !== undefined || data.quantity !== undefined,
+    { message: "Mode, rental days, or quantity is required" }
+  );
 
 export const MAX_CHECKOUT_ITEMS = 20;
 

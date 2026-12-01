@@ -78,15 +78,30 @@ const withPricing = (item: CartItemWithProduct, buyer?: Coordinates) => {
     (isRental ? item.product.harga_sewa_per_hari : item.product.harga_jual) ?? 0
   );
   const stock = isRental ? item.product.stok_sewa : item.product.stok_jual;
+  const quantity = isRental ? 1 : item.quantity;
 
   return {
     ...item,
+    quantity,
     price,
     price_at_add: item.price_at_add === null ? null : Number(item.price_at_add),
-    subtotal: isRental ? price * (item.rental_days ?? 1) : price,
+    subtotal: isRental ? price * (item.rental_days ?? 1) : price * quantity,
+    stock,
     is_available: item.product.status === "published" && stock > 0 && price > 0,
+    exceeds_stock: !isRental && quantity > stock,
     rental_reach: rentalReachOf(item, buyer),
   };
+};
+
+const assertQuantityInStock = (quantity: number, stock: number, inCart = 0) => {
+  if (quantity > stock) {
+    throw new AppError(stock > 0 ? `Only ${stock} left in stock` : "Product is out of stock", 400, {
+      code: "insufficient_stock",
+      stock,
+      in_cart: inCart,
+      requested: quantity - inCart,
+    });
+  }
 };
 
 const modePrice = (
@@ -166,23 +181,29 @@ export const addToCart = async (data: AddToCartInput, userId: string) => {
 
   const rentalDays = data.mode === "sewa" ? data.rental_days : null;
   const priceAtAdd = modePrice(product, data.mode);
+  const key = {
+    user_id_product_id_mode: { user_id: userId, product_id: data.product_id, mode: data.mode },
+  };
+
+  let quantity = 1;
+  if (data.mode === "beli") {
+    const existing = await prisma.cartItem.findUnique({ where: key, select: { quantity: true } });
+    const inCart = data.replace_quantity ? 0 : existing?.quantity ?? 0;
+    quantity = inCart + (data.quantity ?? 1);
+    assertQuantityInStock(quantity, product.stok_jual, inCart);
+  }
 
   const item = await prisma.cartItem.upsert({
-    where: {
-      user_id_product_id_mode: {
-        user_id: userId,
-        product_id: data.product_id,
-        mode: data.mode,
-      },
-    },
+    where: key,
     create: {
       user_id: userId,
       product_id: data.product_id,
       mode: data.mode,
       rental_days: rentalDays,
+      quantity,
       price_at_add: priceAtAdd,
     },
-    update: { rental_days: rentalDays, price_at_add: priceAtAdd },
+    update: { rental_days: rentalDays, quantity, price_at_add: priceAtAdd },
     include: { product: { select: cartProductSelect } },
   });
 
@@ -200,14 +221,21 @@ export const updateCartItem = async (
   if (mode !== "sewa" && data.rental_days !== undefined) {
     throw new BadRequestError("Only rental items have rental days");
   }
+  if (mode !== "beli" && data.quantity !== undefined) {
+    throw new BadRequestError("Only purchased items have a quantity");
+  }
 
+  const quantity = mode === "beli" ? data.quantity ?? item.quantity : 1;
   let priceAtAdd: Prisma.Decimal | null | undefined;
-  if (mode !== item.mode) {
+  if (mode !== item.mode || data.quantity !== undefined) {
     const product = await prisma.product.findUniqueOrThrow({
       where: { product_id: item.product_id },
     });
-    assertModeAvailable(product, mode);
-    priceAtAdd = modePrice(product, mode);
+    if (mode !== item.mode) {
+      assertModeAvailable(product, mode);
+      priceAtAdd = modePrice(product, mode);
+    }
+    if (mode === "beli") assertQuantityInStock(quantity, product.stok_jual);
   }
 
   try {
@@ -216,6 +244,7 @@ export const updateCartItem = async (
       data: {
         mode,
         rental_days: mode === "sewa" ? data.rental_days ?? item.rental_days ?? 1 : null,
+        quantity,
         ...(priceAtAdd !== undefined && { price_at_add: priceAtAdd }),
       },
       include: { product: { select: cartProductSelect } },
@@ -295,7 +324,7 @@ export const checkoutCart = async (data: CheckoutCartInput, userId: string) => {
           throw new BadRequestError("Start date is required for rental items");
         }
       } else {
-        assertPurchasable(item.product, userId);
+        assertPurchasable(item.product, userId, item.quantity);
       }
     });
   }
@@ -396,6 +425,7 @@ export const checkoutCart = async (data: CheckoutCartInput, userId: string) => {
               await insertSale(tx, {
                 product: item.product,
                 userId,
+                quantity: item.quantity,
                 paymentMethod: data.payment_method,
                 // Ambil di toko tidak butuh alamat
                 shippingAddress: byCourier ? data.shipping_address : null,

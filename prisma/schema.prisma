@@ -128,7 +128,8 @@ model RentalTransaction {
 
 model SaleTransaction {
   sale_transaction_id   String             @id @default(cuid())
-  total_harga           Decimal 
+  quantity              Int                @default(1) // jumlah unit yang dibeli
+  total_harga           Decimal            // harga satuan x quantity
   payment_method        String?             // xendit | bayar_di_tempat | cod_kurir
   shipping_method       ShippingMethod      @default(PICKUP)
   shipping_address      String?
@@ -323,6 +324,7 @@ model CartItem {
   cart_item_id          String           @id @default(cuid())
   mode                  TransactionType
   rental_days           Int?             // khusus sewa
+  quantity              Int              @default(1) // khusus beli; sewa selalu 1
   price_at_add          Decimal?
   created_at            DateTime         @default(now())
   updated_at            DateTime         @updatedAt
