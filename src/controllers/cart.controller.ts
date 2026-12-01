@@ -26,9 +26,12 @@ export const getCartController = async (req: Request, res: Response) => {
 // POST: Add product to cart
 export const addToCartController = async (req: Request, res: Response) => {
   try {
-    const { product_id, mode, rental_days } = req.body;
+    const { product_id, mode, rental_days, quantity, replace_quantity } = req.body;
 
-    const item = await addToCart({ product_id, mode, rental_days }, req.user!.userId);
+    const item = await addToCart(
+      { product_id, mode, rental_days, quantity, replace_quantity },
+      req.user!.userId
+    );
 
     return response.success(res, item, "Product added to cart successfully", 201);
   } catch (error) {
@@ -39,9 +42,13 @@ export const addToCartController = async (req: Request, res: Response) => {
 // PUT: Update cart item
 export const updateCartItemController = async (req: Request<{ id: string }>, res: Response) => {
   try {
-    const { mode, rental_days } = req.body;
+    const { mode, rental_days, quantity } = req.body;
 
-    const item = await updateCartItem(req.params.id, req.user!.userId, { mode, rental_days });
+    const item = await updateCartItem(req.params.id, req.user!.userId, {
+      mode,
+      rental_days,
+      quantity,
+    });
 
     return response.success(res, item, "Cart item updated successfully");
   } catch (error) {

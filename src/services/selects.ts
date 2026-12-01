@@ -33,6 +33,7 @@ export const saleShipmentSelect = {
     select: {
       sale_transaction_id: true,
       status: true,
+      quantity: true,
       total_harga: true,
       product: { select: { product_id: true, nama_kamera: true, gambar: true } },
     },

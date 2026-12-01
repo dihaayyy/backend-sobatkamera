@@ -41,6 +41,7 @@ const rentalForPaymentSelect = {
 
 const saleForPaymentSelect = {
   sale_transaction_id: true,
+  quantity: true,
   total_harga: true,
   payment_deadline: true,
 } satisfies Prisma.SaleTransactionSelect;
@@ -157,8 +158,8 @@ export const ensureInvoice = async (paymentId: string) => {
     })),
     ...payment.saleTransactions.map((sale) => ({
       name: `Beli ${sale.product.nama_kamera}`,
-      quantity: 1,
-      price: Math.round(Number(sale.total_harga)),
+      quantity: sale.quantity,
+      price: Math.round(Number(sale.total_harga) / sale.quantity),
     })),
     ...(await shipmentsOfSales(
       prisma,
@@ -173,7 +174,7 @@ export const ensureInvoice = async (paymentId: string) => {
 
   const invoice = await xendit.createInvoice({
     external_id: paymentId,
-    amount: items.reduce((sum, item) => sum + item.price, 0),
+    amount: items.reduce((sum, item) => sum + item.price * item.quantity, 0),
     payer_email: payment.user.email,
     description: `SobatKamera: ${items.length} pesanan`,
     invoice_duration: seconds,

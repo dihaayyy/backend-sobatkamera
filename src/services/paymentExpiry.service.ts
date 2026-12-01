@@ -23,6 +23,7 @@ type OverdueTransaction = {
   amount: CreateNotificationInput["amount"]; // nominal yang ditagih
   payment_id: string | null; // tagihan Xendit yang ikut dibatalkan
   payment_deadline: Date;
+  quantity: number; // unit yang dikembalikan ke stok saat pesanan beli batal
 };
 
 const MAX_WAIT_FOR_XENDIT_MS = 6 * 60 * 60 * 1000;
@@ -67,7 +68,7 @@ const expireSale = (sale: OverdueTransaction, now: Date) =>
 
     await tx.product.update({
       where: { product_id: sale.product_id },
-      data: { stok_jual: { increment: 1 } },
+      data: { stok_jual: { increment: sale.quantity } },
     });
 
     await resolvePaymentNotifications({ sale_transaction_id: sale.id }, tx);
@@ -104,6 +105,7 @@ const rentalSelect = {
 } as const;
 
 const saleSelect = {
+  quantity: true,
   sale_transaction_id: true,
   user_id: true,
   product_id: true,
@@ -123,6 +125,7 @@ const toOverdueRental = (rental: RentalRow): OverdueTransaction => ({
   amount: rentalAmountDue(rental),
   payment_id: rental.payment_id,
   payment_deadline: rental.payment_deadline!, // overdueWhere: tenggat sudah lewat, jadi tidak null
+  quantity: 1,
 });
 
 const toOverdueSale = (sale: SaleRow): OverdueTransaction => ({
@@ -132,6 +135,7 @@ const toOverdueSale = (sale: SaleRow): OverdueTransaction => ({
   amount: sale.total_harga,
   payment_id: sale.payment_id,
   payment_deadline: sale.payment_deadline!,
+  quantity: sale.quantity,
 });
 
 const withPaymentExpiry =

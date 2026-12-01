@@ -85,8 +85,11 @@ const groupBySeller = <T extends { product: { owner_id: string } }>(items: T[]) 
   return groups;
 };
 
-const packageWeight = (items: { product: ShippingDimensions }[]) =>
-  items.reduce((sum, item) => sum + chargeableWeightGram(item.product), 0);
+const packageWeight = (items: { quantity: number; product: ShippingDimensions }[]) =>
+  items.reduce((sum, item) => sum + chargeableWeightGram(item.product) * item.quantity, 0);
+
+const unitCount = (items: { quantity: number }[]) =>
+  items.reduce((sum, item) => sum + item.quantity, 0);
 
 
 //  Cek ongkir 
@@ -117,6 +120,7 @@ export const getShippingRates = async (input: ShippingRatesInput, userId: string
       seller_id: sellerId,
       store_name: store?.nama_toko ?? null,
       cart_item_ids: group.map((item) => item.cart_item_id),
+      item_count: unitCount(group),
       weight_gram: weight,
       rates: await provider.getRates({ origin: originOf(store), destination, weightGram: weight }),
     });
@@ -135,7 +139,7 @@ export type CourierPackagePlan = {
 };
 
 export const planCourierPackages = async (
-  purchases: { cart_item_id: string; product: PackageProduct }[],
+  purchases: { cart_item_id: string; quantity: number; product: PackageProduct }[],
   params: {
     couriers: CourierChoice[] | undefined;
     postalCode: string;
@@ -188,7 +192,7 @@ export const planCourierPackages = async (
       weightGram: weight,
       rate,
       goodsTotal: group.reduce(
-        (sum, item) => sum.add(item.product.harga_jual ?? 0),
+        (sum, item) => sum.add(new Prisma.Decimal(item.product.harga_jual ?? 0).mul(item.quantity)),
         new Prisma.Decimal(0)
       ),
     });
@@ -238,6 +242,7 @@ export const insertShipment = (
 const packageSaleSelect = {
   sale_transaction_id: true,
   product_id: true,
+  quantity: true,
   status: true,
   paid_at: true,
   payment_method: true,
