@@ -19,16 +19,16 @@ Frontend (Next.js): [dihaayyy/sobatkamera-app](https://github.com/dihaayyy/sobat
 
 ## Tech stack
 
-| Bagian | Teknologi |
-| --- | --- |
-| Runtime & framework | Node.js, Express 5, TypeScript |
-| Database | PostgreSQL + Prisma ORM |
-| Cache, rate limit, antrean | Redis (ioredis) + BullMQ |
-| Validasi | Zod |
-| Keamanan | Helmet, CORS allowlist, bcrypt, JWT, rate limiter per IP/user/email |
-| Email | Nodemailer (Ethereal untuk development, Gmail/SMTP untuk production) |
-| Upload gambar | Multer (memory storage) + Cloudinary |
-| Pembayaran | Xendit Invoice API (mode test, tanpa SDK) |
+| Bagian                     | Teknologi                                                            |
+| -------------------------- | -------------------------------------------------------------------- |
+| Runtime & framework        | Node.js, Express 5, TypeScript                                       |
+| Database                   | PostgreSQL + Prisma ORM                                              |
+| Cache, rate limit, antrean | Redis (ioredis) + BullMQ                                             |
+| Validasi                   | Zod                                                                  |
+| Keamanan                   | Helmet, CORS allowlist, bcrypt, JWT, rate limiter per IP/user/email  |
+| Email                      | Nodemailer (Ethereal untuk development, Gmail/SMTP untuk production) |
+| Upload gambar              | Multer (memory storage) + Cloudinary                                 |
+| Pembayaran                 | Xendit Invoice API (mode test, tanpa SDK)                            |
 
 ## Arsitektur singkat
 
@@ -45,6 +45,7 @@ Next.js ──HTTP──▶ API (server.ts) ──▶ PostgreSQL
 
 - API dan worker adalah **dua proses terpisah**. API hanya menambahkan job ke antrean, dan worker yang mengirim email serta menjalankan job terjadwal. Worker juga menjalankan pengecekan berkala sebagai pengaman kalau ada job tenggat bayar yang terlewat.
 - Cache dan rate limiter bersifat **fail-open**: kalau Redis mati, API tetap berjalan dan data diambil langsung dari database.
+- **Di production (Vercel)**, API berjalan serverless sehingga tidak ada proses worker yang hidup terus. Dengan `QUEUE_MODE=inline`, email OTP dikirim langsung oleh API, sedangkan email notifikasi, pembatalan pesanan yang lewat tenggat, dan pengingat sewa dijalankan oleh Vercel Cron sekali sehari (`/api/v1/internal/cron`). Ini trade-off yang disengaja agar tetap di free tier: BullMQ terus mengakses Redis walaupun antrean kosong, sehingga kuota Redis serverless gratis cepat habis. Untuk worker real-time, jalankan image yang sama dengan `node dist/worker.js` (lihat `docker-compose.yml`).
 
 ### Mencegah double booking
 
@@ -69,11 +70,28 @@ Pencatatan lunas bersifat idempoten: webhook dan pengecekan status yang datang b
 
 ## Menjalankan secara lokal
 
-**Prasyarat:** Node.js 22+, PostgreSQL, dan Redis (Memurai di Windows, atau `docker compose up -d` untuk Redis di Docker).
+Kedua cara di bawah membutuhkan file `.env` berisi `JWT_SECRET`, konfigurasi email, dan kredensial Cloudinary/Xendit.
+
+### Opsi A: Docker Compose (paling cepat)
+
+**Prasyarat:** Docker Desktop. Node.js, PostgreSQL, dan Redis tidak perlu dipasang.
+
+```bash
+docker compose up --build                         # PostgreSQL, Redis, migrasi, API, dan worker
+docker compose run --rm migrate npm run seed      # di terminal lain: membuat akun admin
+```
+
+- API berjalan di http://localhost:5000/api/v1. Migrasi database dijalankan otomatis sebelum API dan worker start.
+- API dan worker memakai **image yang sama** dengan perintah berbeda (`node dist/server.js` dan `node dist/worker.js`).
+- `DATABASE_URL` dan `REDIS_URL` dari `.env` ditimpa oleh Compose supaya mengarah ke container `postgres` dan `redis`. PostgreSQL container bisa dibuka dari luar lewat port `5433` (kredensial ada di `docker-compose.yml`).
+- Hentikan dengan `docker compose down`. Data tetap tersimpan di volume, kecuali dijalankan dengan `docker compose down -v`.
+
+### Opsi B: Tanpa Docker
+
+**Prasyarat:** Node.js 22+, PostgreSQL, dan Redis (Memurai di Windows). Isi juga `DATABASE_URL` di `.env` dengan alamat PostgreSQL lokal.
 
 ```bash
 npm install                 # otomatis menjalankan prisma generate
-# buat file .env berisi DATABASE_URL, JWT_SECRET, dan konfigurasi email
 npx prisma migrate dev      # membuat tabel
 npm run seed                # membuat akun admin dari ADMIN_EMAIL/ADMIN_PASSWORD
 
@@ -89,33 +107,31 @@ Untuk email saat development, buat akun uji di [ethereal.email](https://ethereal
 
 ## Scripts
 
-| Perintah | Fungsi |
-| --- | --- |
-| `npm run dev` | API dengan auto-reload (tsx watch) |
-| `npm run worker` | Worker antrean dengan auto-reload |
-| `npm run build` / `npm start` | Build ke `dist/` lalu jalankan API |
-| `npm run start:worker` | Jalankan worker hasil build |
-| `npm run typecheck` | Cek tipe TypeScript |
-| `npm run seed` | Buat atau perbarui akun admin |
-| `npm run seed:demo` | Isi data demo: 5 toko, 16 produk berfoto, pembeli, pesanan & ulasan (bisa dijalankan ulang) |
-
+| Perintah                      | Fungsi                                                                                      |
+| ----------------------------- | ------------------------------------------------------------------------------------------- |
+| `npm run dev`                 | API dengan auto-reload (tsx watch)                                                          |
+| `npm run worker`              | Worker antrean dengan auto-reload                                                           |
+| `npm run build` / `npm start` | Build ke `dist/` lalu jalankan API                                                          |
+| `npm run start:worker`        | Jalankan worker hasil build                                                                 |
+| `npm run typecheck`           | Cek tipe TypeScript                                                                         |
+| `npm run seed`                | Buat atau perbarui akun admin                                                               |
+| `npm run seed:demo`           | Isi data demo: 5 toko, 16 produk berfoto, pembeli, pesanan & ulasan (bisa dijalankan ulang) |
 
 ## Endpoint
 
 Semua endpoint ada di bawah `/api/v1`:
 
-| Prefix | Isi |
-| --- | --- |
-| `/auth` | registrasi, OTP, login, lupa password |
-| `/me` | profil, ganti password, toko milik user, detail pesanan, ringkasan navbar |
-| `/products` | katalog publik (`?lat&lng` untuk urutan terdekat), CRUD penjual, verifikasi admin |
-| `/stores/:slug` | profil toko publik |
-| `/uploads/product-image` | upload foto produk (multipart, field `image`) |
-| `/rentals`, `/sales` | pesanan sewa & beli, status, pembayaran, deposit |
-| `/cart`, `/wishlist` | keranjang (checkout), wishlist |
-| `/shipping` | cek ongkir, lacak paket, simulasi kurir, webhook agregator |
-| `/reviews`, `/complaints` | ulasan & komplain |
-| `/chats`, `/notifications` | chat & notifikasi |
-| `/geo` | daftar wilayah, pencarian & reverse geocoding |
-| `/users` | manajemen user (admin) |
-
+| Prefix                     | Isi                                                                               |
+| -------------------------- | --------------------------------------------------------------------------------- |
+| `/auth`                    | registrasi, OTP, login, lupa password                                             |
+| `/me`                      | profil, ganti password, toko milik user, detail pesanan, ringkasan navbar         |
+| `/products`                | katalog publik (`?lat&lng` untuk urutan terdekat), CRUD penjual, verifikasi admin |
+| `/stores/:slug`            | profil toko publik                                                                |
+| `/uploads/product-image`   | upload foto produk (multipart, field `image`)                                     |
+| `/rentals`, `/sales`       | pesanan sewa & beli, status, pembayaran, deposit                                  |
+| `/cart`, `/wishlist`       | keranjang (checkout), wishlist                                                    |
+| `/shipping`                | cek ongkir, lacak paket, simulasi kurir, webhook agregator                        |
+| `/reviews`, `/complaints`  | ulasan & komplain                                                                 |
+| `/chats`, `/notifications` | chat & notifikasi                                                                 |
+| `/geo`                     | daftar wilayah, pencarian & reverse geocoding                                     |
+| `/users`                   | manajemen user (admin)                                                            |
