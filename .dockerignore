@@ -1,0 +1,27 @@
+# Dependencies & Build - recreate it in Container (Linux Based)
+
+node_modules
+dist
+
+# Environment Variables
+
+.env
+.env.*
+
+# Git and other local files
+
+.git
+.gitignore
+tests
+*.log
+.DS_Store
+Thumbs.db
+
+# Less used applications for container
+
+README.md
+vercel.json
+index.js
+docker-compose.yml
+Dockerfile
+.dockerignore

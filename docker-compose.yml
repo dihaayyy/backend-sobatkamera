@@ -1,15 +1,81 @@
-# Redis untuk development bagi yang tidak memakai Memurai.
-# Jalankan: docker compose up -d
-# Jangan jalankan bersamaan dengan Memurai karena sama-sama memakai port 6379.
+# Run all backend services in one command
+## Run from this folder: docker compose up --build
+name: sobatkamera
+
+# Configuration for API & Worker
+x-app: &app
+  image: sobatkamera-backend
+  build: .
+  env_file: .env
+  environment:
+    NODE_ENV: production
+    # In compose network, Redis & database host is the name of the service.
+    DATABASE_URL: postgresql://sobatkameraadmin:sobatkameraadmin123@postgres:5432/sobatkamera?schema=public
+    REDIS_URL: redis://redis:6379
+    RUN_WORKERS: "false"
+  depends_on:
+    postgres:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+    migrate:
+      condition: service_completed_successfully
+  restart: unless-stopped
+
 services:
+  postgres:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: sobatkameraadmin
+      POSTGRES_PASSWORD: sobatkameraadmin123
+      POSTGRES_DB: sobatkamera
+    ports:
+      - "5433:5432"
+    volumes:
+      - pg-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U sobatkameraadmin -d sobatkamera"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
   redis:
     image: redis:7.4-alpine
-    ports:
-      - "6379:6379"
     command: ["redis-server", "--appendonly", "yes"]
     volumes:
       - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
     restart: unless-stopped
 
+  # Jalan sekali sebelum api & worker, lalu berhenti
+  migrate:
+    build:
+      context: .
+      target: build # stage yang masih punya Prisma CLI
+    command: ["npx", "prisma", "migrate", "deploy"]
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql://sobatkameraadmin:sobatkameraadmin123@postgres:5432/sobatkamera?schema=public
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  api:
+    <<: *app
+    ports:
+      - "5000:5000"
+
+  worker:
+    <<: *app
+    command: ["node", "dist/worker.js"]
+    # worker.ts memberi job yang sedang jalan waktu sampai 30 detik untuk selesai
+    stop_grace_period: 30s
+
 volumes:
+  pg-data:
   redis-data:
