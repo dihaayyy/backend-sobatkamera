@@ -30,7 +30,7 @@ services:
       POSTGRES_PASSWORD: sobatkameraadmin123
       POSTGRES_DB: sobatkamera
     ports:
-      - "5433:5432"
+      - "127.0.0.1:5433:5432"
     volumes:
       - pg-data:/var/lib/postgresql
     healthcheck:
@@ -68,7 +68,7 @@ services:
   api:
     <<: *app
     ports:
-      - "5000:5000"
+      - "127.0.0.1:5000:5000"
 
   worker:
     <<: *app
